@@ -7,7 +7,21 @@ set -euo pipefail
 OPTIONS=/data/options.json
 TOKEN=$(jq -r '.token // ""' "$OPTIONS")
 PROXY_MODE=$(jq -r '.proxy_mode // "enforce"' "$OPTIONS")
-PROXY_ALLOW=$(jq -r '(.proxy_allow // []) | join(",")' "$OPTIONS")
+# Allowed hosts: /config/proxy-allow.txt (= /addon_configs/<slug>/ on the HA side),
+# editable without a new build; created with the defaults on first start.
+ALLOW_FILE=/config/proxy-allow.txt
+if [ ! -f "$ALLOW_FILE" ]; then
+  install -d -m 0755 /config
+  cp /usr/local/share/leclerc/proxy-allow.default.txt "$ALLOW_FILE"
+  echo "leclerc: $ALLOW_FILE créé avec la liste par défaut"
+fi
+mapfile -t ALLOW_ENTRIES < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ALLOW_FILE" | grep -v '^$' || true)
+for e in "${ALLOW_ENTRIES[@]}"; do
+  [[ "$e" =~ ^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,63}$ ]]     || { echo "leclerc: $ALLOW_FILE : entrée invalide « $e » (nom.tld ou *.nom.tld)" >&2; exit 1; }
+done
+[ "${#ALLOW_ENTRIES[@]}" -gt 0 ] || { echo "leclerc: $ALLOW_FILE est vide : rien ne pourrait sortir" >&2; exit 1; }
+PROXY_ALLOW=$(IFS=,; echo "${ALLOW_ENTRIES[*]}")
+echo "leclerc: hôtes autorisés (${#ALLOW_ENTRIES[@]}) : ${PROXY_ALLOW//,/ }"
 NETWORKS=$(jq -r '(.mcp_allowed_networks // []) | join(" ")' "$OPTIONS")
 
 if [ "${#TOKEN}" -lt 32 ]; then
@@ -40,6 +54,9 @@ fi
 if drop mcp timeout 5 getent ahosts www.leclercdrive.fr >/dev/null 2>&1; then
   echo "leclerc: l'utilisateur mcp peut faire des requêtes DNS : arrêt" >&2
   exit 1
+fi
+if ! drop egress timeout 10 getent ahosts www.leclercdrive.fr >/dev/null 2>&1; then
+  echo "leclerc: avertissement : le proxy ne résout pas www.leclercdrive.fr (DNS ?)" >&2
 fi
 if probe egress 1.1.1.1 443; then
   echo "leclerc: pare-feu vérifié (mcp : aucune sortie, pas de DNS ; proxy : 443 public seulement)"

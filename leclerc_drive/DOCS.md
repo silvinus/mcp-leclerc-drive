@@ -11,7 +11,7 @@ aucune validation, aucun créneau, aucun paiement.
     démarrage).
   - Seul le proxy filtrant sort, en HTTPS (443) vers des adresses publiques uniquement : jamais le
     réseau local ni Home Assistant.
-- **Proxy filtrant** : il n'accepte que les hôtes de `proxy_allow` et journalise chaque connexion
+- **Proxy filtrant** : il n'accepte que les hôtes de `proxy-allow.txt` (voir plus bas) et journalise chaque connexion
   dans le journal de l'add-on (une ligne JSON par décision).
 - **Utilisateurs sans privilèges** : chaque service tourne sous un utilisateur dédié, sans capacité.
 - **Aucun accès à Home Assistant** : ni API Supervisor, ni API HA, ni dossier partagé.
@@ -25,7 +25,16 @@ aucune validation, aucun créneau, aucun paiement.
 | `token` | Jeton Bearer exigé par le MCP (32 caractères au moins : `openssl rand -hex 32`). |
 | `mcp_allowed_networks` | Réseaux autorisés à joindre le port MCP 8766. Via l'add-on Tailscale, les connexions arrivent depuis la passerelle Docker : ajouter `172.30.32.1/32` (le jeton reste exigé). |
 | `proxy_mode` | `enforce` (bloque hors liste) ou `observe` (laisse passer mais journalise `would-block`, pour compléter la liste une fois). |
-| `proxy_allow` | Hôtes autorisés : `nom.tld` ou `*.nom.tld`. |
+
+## Hôtes autorisés : `proxy-allow.txt`
+
+Fichier `/addon_configs/<slug>/proxy-allow.txt` (dossier `addon_configs` de Studio Code Server ou de
+Samba), créé au premier démarrage avec la liste par défaut. Une entrée par ligne, `nom.tld` (exact) ou
+`*.nom.tld` (tous les sous-domaines), `#` pour un commentaire. **Redémarrer l'add-on** après une
+modification. Une entrée invalide ou un fichier vide empêche l'add-on de démarrer.
+
+Pour trouver ce qui manque : passer `proxy_mode` à `observe`, refaire l'action, lire les lignes
+`would-block` du journal, ajouter ce qui est légitime, puis revenir à `enforce`.
 
 ## Première connexion
 

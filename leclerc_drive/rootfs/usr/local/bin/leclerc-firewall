@@ -3,7 +3,9 @@
 # any error stops the add-on.
 #
 #   OUT  - loopback: allowed (local services: proxy 3128, CDP 9333, VNC 5900),
-#          except a loopback DNS resolver, kept for the proxy.
+#          except a loopback DNS resolver, kept for the proxy. Docker's embedded
+#          resolver forwards from this namespace as root: root may reach the
+#          upstream DNS servers, port 53 only.
 #        - user "egress" (the proxy) only: DNS to the container's resolver, then
 #          TCP 443 to public addresses. Private ranges are dropped for it too.
 #        - everyone else (Chromium, the MCP server, noVNC): nothing.
@@ -20,6 +22,14 @@ EGRESS_UID=$(id -u egress)
 
 mapfile -t RESOLVERS < <(awk '/^nameserver/ && $2 ~ /^[0-9.]+$/ {print $2}' /etc/resolv.conf)
 [ "${#RESOLVERS[@]}" -gt 0 ] || { echo "firewall: no IPv4 resolver in /etc/resolv.conf" >&2; exit 1; }
+
+# Docker's embedded resolver (127.0.0.11) forwards queries to the real servers from
+# inside this network namespace, as root: those must be let out (port 53 only).
+mapfile -t UPSTREAM < <(sed -n 's/^# *ExtServers: *\[\(.*\)\].*/\1/p' /etc/resolv.conf \
+  | tr ' ,' '\n\n' | sed -E 's/^host\((.*)\)$/\1/; s/:53$//' | grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || true)
+if [ "${#UPSTREAM[@]}" -eq 0 ]; then
+  for r in "${RESOLVERS[@]}"; do case "$r" in 127.*) UPSTREAM=(172.30.32.3); break ;; esac; done
+fi
 
 ipt() { iptables -w "$@"; }
 
@@ -44,6 +54,10 @@ for r in "${RESOLVERS[@]}"; do
   ipt -A OUTPUT -m owner --uid-owner "$EGRESS_UID" -d "$r" -p udp --dport 53 -j ACCEPT
   ipt -A OUTPUT -m owner --uid-owner "$EGRESS_UID" -d "$r" -p tcp --dport 53 -j ACCEPT
 done
+for u in "${UPSTREAM[@]}"; do
+  ipt -A OUTPUT -m owner --uid-owner 0 -d "$u" -p udp --dport 53 -j ACCEPT
+  ipt -A OUTPUT -m owner --uid-owner 0 -d "$u" -p tcp --dport 53 -j ACCEPT
+done
 for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/3; do
   ipt -A OUTPUT -m owner --uid-owner "$EGRESS_UID" -d "$net" -j DROP
 done
@@ -60,4 +74,4 @@ elif awk '$6 != "lo" && $4 == "00" {found=1} END {exit !found}' /proc/net/if_ine
   exit 1
 fi
 
-echo "firewall: applied (egress uid $EGRESS_UID, resolvers ${RESOLVERS[*]}, MCP from: $ALLOWED_NETWORKS)"
+echo "firewall: applied (egress uid $EGRESS_UID, resolvers ${RESOLVERS[*]}, upstream DNS ${UPSTREAM[*]:-none}, MCP from: $ALLOWED_NETWORKS)"

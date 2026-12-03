@@ -1,0 +1,10 @@
+# Hôtes que le Chromium de l'add-on peut joindre (HTTPS uniquement), un par ligne.
+#   nom.tld    : ce nom exact
+#   *.nom.tld  : tous ses sous-domaines (pas nom.tld lui-même)
+# Redémarrer l'add-on après une modification. Une ligne invalide empêche le démarrage.
+
+# Leclerc Drive (site, magasins fdN-courses / fdN-secure, localisateur)
+*.leclercdrive.fr
+
+# DataDome (anti-bot utilisé par Leclerc : sans lui, le site refuse le navigateur)
+*.datadome.co
