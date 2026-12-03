@@ -68,25 +68,20 @@ fi
 install -d -o mcp -g mcp -m 0700 /data/home
 export HOME=/data/home
 
-# --- Chromium sandbox: kept if the kernel lets it work, said loudly otherwise ---------
-SANDBOX_FLAG=""
-if ! drop mcp timeout 60 chromium --headless=new --disable-gpu --no-first-run \
-      --user-data-dir=/tmp/sandbox-probe --dump-dom about:blank >/dev/null 2>/tmp/sandbox-probe.log; then
-  if grep -qiE "sandbox|namespace" /tmp/sandbox-probe.log; then
-    SANDBOX_FLAG="--no-sandbox"
-    echo "leclerc: AVERTISSEMENT : sandbox Chromium indisponible dans ce conteneur, Chromium tourne sans (isolé par l'utilisateur mcp, le pare-feu et le proxy)" >&2
-  else
-    echo "leclerc: Chromium ne démarre pas :" >&2; cat /tmp/sandbox-probe.log >&2; exit 1
-  fi
-fi
-rm -rf /tmp/sandbox-probe /tmp/sandbox-probe.log
+# --- Chromium sandbox ------------------------------------------------------------------
+# The add-on container does not allow Chromium's sandbox (no user namespaces under the
+# Supervisor's seccomp/AppArmor profile). A start-up probe used to check it, but it cost
+# up to a minute on a Raspberry Pi and failed in ways it could not tell apart, stopping
+# the add-on. Chromium runs without it, isolated by the mcp user (no network, no DNS),
+# the firewall and the filtering proxy.
+echo "leclerc: Chromium sans sandbox (isolé par l'utilisateur mcp, le pare-feu et le proxy)"
 
 CHROME_ARGS="--proxy-server=http://127.0.0.1:3128 --proxy-bypass-list=<-loopback>"
 CHROME_ARGS+=" --force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-quic"
 CHROME_ARGS+=" --disable-background-networking --disable-component-update --disable-sync"
 CHROME_ARGS+=" --disable-domain-reliability --no-pings --disable-breakpad"
 CHROME_ARGS+=" --disable-dev-shm-usage --disable-gpu --window-size=1280,800 --start-maximized"
-[ -n "$SANDBOX_FLAG" ] && CHROME_ARGS+=" $SANDBOX_FLAG"
+CHROME_ARGS+=" --no-sandbox"
 
 # --- Services -------------------------------------------------------------------------
 PIDS=()

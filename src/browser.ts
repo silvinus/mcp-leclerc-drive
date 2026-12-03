@@ -78,10 +78,16 @@ const FETCH_TIMEOUT_MS = 45_000;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 
+/** Longest wait for a Chrome this server started to answer on its debug port. */
+const LAUNCH_TIMEOUT_MS = 60_000;
+/** Opening the working tab: attempts, and the timeout of each endpoint call. */
+const TAB_ATTEMPTS = 5;
+const TAB_TIMEOUT_MS = 10_000;
+
 /** Short-timeout JSON GET/PUT to Chrome's local debug HTTP endpoint. */
-async function tryJson(url: string, method = "GET"): Promise<Any> {
+async function tryJson(url: string, method = "GET", timeoutMs = 2000): Promise<Any> {
   try {
-    const r = await fetch(url, { method, signal: AbortSignal.timeout(2000) });
+    const r = await fetch(url, { method, signal: AbortSignal.timeout(timeoutMs) });
     return r.ok ? await r.json() : null;
   } catch {
     return null;
@@ -178,9 +184,11 @@ export class ChromeSession {
       let spawnError: Error | undefined;
       child.on("error", (err) => (spawnError = err));
       child.unref();
-      for (let i = 0; i < 40 && !version && !spawnError && child.exitCode === null; i++) {
+      // A first start on a slow machine (Raspberry Pi) can take well over 20 s.
+      const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
+      while (!version && !spawnError && child.exitCode === null && Date.now() < deadline) {
         await delay(500);
-        version = await tryJson(`${base}/json/version`);
+        version = await tryJson(`${base}/json/version`, "GET", 5000);
       }
       const browserPath = devtoolsPath(version?.webSocketDebuggerUrl, "browser");
       // exitCode set: this Chrome handed over to one already running on the
@@ -199,12 +207,18 @@ export class ChromeSession {
 
     // The server works in its own tab, never in one the user is using: the
     // blank tab of a Chrome it just started, or a new one.
+    // A Chrome that just started may answer /json/version before its tab is
+    // ready: retried, with a longer timeout than the other endpoint calls.
     let page: Any;
-    if (launched) {
-      const targets: Any[] = (await tryJson(`${base}/json/list`)) || [];
-      page = targets.find((t) => t.type === "page" && t.url === "about:blank");
+    for (let attempt = 0; attempt < TAB_ATTEMPTS && !devtoolsPath(page?.webSocketDebuggerUrl, "page"); attempt++) {
+      if (attempt > 0) await delay(1000);
+      page = undefined;
+      if (launched) {
+        const targets: Any[] = (await tryJson(`${base}/json/list`, "GET", TAB_TIMEOUT_MS)) || [];
+        page = targets.find((t) => t.type === "page" && t.url === "about:blank");
+      }
+      if (!page) page = await tryJson(`${base}/json/new?about:blank`, "PUT", TAB_TIMEOUT_MS);
     }
-    if (!page) page = await tryJson(`${base}/json/new?about:blank`, "PUT");
     const pagePath = devtoolsPath(page?.webSocketDebuggerUrl, "page");
     if (!pagePath) {
       throw new BlockingError("Impossible d'ouvrir un onglet CDP dans Chrome.");

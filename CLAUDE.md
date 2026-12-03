@@ -71,7 +71,8 @@ et exécute chaque requête en `fetch` **dans la page**, pour que DataDome voie 
 - DNS : le résolveur Docker (127.0.0.11) relaie en root depuis le conteneur, d'où l'exception root → DNS
   amont (port 53) ; `mcp` n'a aucun DNS (vérifié au démarrage).
 - Via l'add-on Tailscale, les connexions MCP arrivent de `172.30.32.1` (à mettre dans `mcp_allowed_networks`).
-- `leclerc-run` vérifie le pare-feu au démarrage (fail closed), teste le sandbox Chromium, puis lance
+- `leclerc-run` vérifie le pare-feu au démarrage (fail closed), puis lance (Chromium toujours en
+  `--no-sandbox` : le conteneur ne permet pas le sandbox, le test au démarrage a été retiré en 0.1.4)
   les services sous des utilisateurs sans privilèges : proxy, Xvfb, x11vnc, websockify (ingress 8099),
   serveur MCP HTTP (8766).
 
