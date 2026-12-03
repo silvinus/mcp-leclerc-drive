@@ -10,7 +10,7 @@ ARG BUILD_FROM
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
 FROM ${NODE_IMAGE} AS build
-ARG MCP_COMMIT=__MCP_COMMIT__
+ARG MCP_COMMIT=409b57e7bc7fcc701313d401fe1087cab48d82d9
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
