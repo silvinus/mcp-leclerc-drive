@@ -23,7 +23,7 @@ export class SiteChangedError extends Error {
     super(
       `Leclerc Drive semble avoir changé ${what} : cette version de mcp-leclerc-drive ne sait plus ` +
         `la lire. Mets le serveur à jour ; si c'est déjà la dernière version, signale-le dans une ` +
-        `issue du dépôt GitHub lborruto/mcp-leclerc-drive (résultat de l'outil diagnostic à l'appui).`,
+        `issue du dépôt GitHub silvinus/mcp-leclerc-drive (résultat de l'outil diagnostic à l'appui).`,
     );
     this.name = "SiteChangedError";
   }
