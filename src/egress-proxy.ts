@@ -91,7 +91,9 @@ export function isPrivateAddress(address: string): boolean {
   if (family === 6) {
     // Canonical form (URL normalizes `0:0:0:0:0:ffff:…` to `::ffff:…`). A DNS
     // answer never needs an IPv4-mapped address: refuse them all.
-    const canonical = new URL(`http://[${address}]/`).hostname.toLowerCase();
+    const url = new URL("http://localhost/");
+    url.hostname = `[${address}]`;
+    const canonical = url.hostname.toLowerCase();
     if (canonical.startsWith("[::ffff:")) return true;
   }
   return BLOCKED.check(address, family === 4 ? "ipv4" : "ipv6");
