@@ -58,6 +58,8 @@ export interface ChromeOptions {
   headless: boolean;
   /** Pause after each navigation so DataDome's JS challenge can resolve, in ms. */
   settleMs?: number;
+  /** Extra flags, already validated (config.ts parseChromeArgs), e.g. the egress proxy. */
+  extraArgs?: string[];
 }
 
 const DEFAULT_CHROME: Record<string, string> = {
@@ -168,6 +170,7 @@ export class ChromeSession {
         `--user-data-dir=${profileDir}`,
         "--no-first-run",
         "--no-default-browser-check",
+        ...(this.opts.extraArgs ?? []),
         "about:blank",
       ];
       if (this.opts.headless) args.unshift("--headless=new");

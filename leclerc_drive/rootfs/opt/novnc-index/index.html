@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Leclerc Drive</title>
+<script>
+  // Behind HA ingress the page lives under /api/hassio_ingress/<token>/: noVNC builds its
+  // WebSocket URL from the site root, so give it the full path.
+  var base = location.pathname.replace(/[^/]*$/, "");
+  location.replace(base + "vnc.html?autoconnect=1&resize=scale&reconnect=1&path=" +
+    encodeURIComponent(base.replace(/^\//, "") + "websockify"));
+</script>

@@ -1,0 +1,57 @@
+#!/bin/bash
+# Container firewall, applied as root before anything else starts. Fail closed:
+# any error stops the add-on.
+#
+#   OUT  - loopback: allowed (local services: proxy 3128, CDP 9333, VNC 5900).
+#        - user "egress" (the proxy) only: DNS to the container's resolver, then
+#          TCP 443 to public addresses. Private ranges are dropped for it too.
+#        - everyone else (Chromium, the MCP server, noVNC): nothing.
+#        - IPv6: nothing.
+#   IN   - MCP port 8766 from the networks in mcp_allowed_networks only.
+#        - ingress port 8099 from the Supervisor's ingress proxy (172.30.32.2) only.
+set -euo pipefail
+
+ALLOWED_NETWORKS="$1"   # space-separated CIDRs
+MCP_PORT=8766
+INGRESS_PORT=8099
+INGRESS_FROM=172.30.32.2
+EGRESS_UID=$(id -u egress)
+
+mapfile -t RESOLVERS < <(awk '/^nameserver/ && $2 ~ /^[0-9.]+$/ {print $2}' /etc/resolv.conf)
+[ "${#RESOLVERS[@]}" -gt 0 ] || { echo "firewall: no IPv4 resolver in /etc/resolv.conf" >&2; exit 1; }
+
+ipt() { iptables -w "$@"; }
+
+for chain in INPUT OUTPUT FORWARD; do ipt -P "$chain" DROP; done
+ipt -F; ipt -X
+
+ipt -A INPUT -i lo -j ACCEPT
+ipt -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+ipt -A INPUT -p tcp --dport "$INGRESS_PORT" -s "$INGRESS_FROM" -j ACCEPT
+for net in $ALLOWED_NETWORKS; do
+  ipt -A INPUT -p tcp --dport "$MCP_PORT" -s "$net" -j ACCEPT
+done
+
+ipt -A OUTPUT -o lo -j ACCEPT
+ipt -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+for r in "${RESOLVERS[@]}"; do
+  ipt -A OUTPUT -m owner --uid-owner "$EGRESS_UID" -d "$r" -p udp --dport 53 -j ACCEPT
+  ipt -A OUTPUT -m owner --uid-owner "$EGRESS_UID" -d "$r" -p tcp --dport 53 -j ACCEPT
+done
+for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/3; do
+  ipt -A OUTPUT -m owner --uid-owner "$EGRESS_UID" -d "$net" -j DROP
+done
+ipt -A OUTPUT -m owner --uid-owner "$EGRESS_UID" -p tcp --dport 443 -j ACCEPT
+
+# IPv6: loopback only.
+if command -v ip6tables >/dev/null && ip6tables -w -L >/dev/null 2>&1; then
+  for chain in INPUT OUTPUT FORWARD; do ip6tables -w -P "$chain" DROP; done
+  ip6tables -w -F
+  ip6tables -w -A INPUT -i lo -j ACCEPT
+  ip6tables -w -A OUTPUT -o lo -j ACCEPT
+elif awk '$6 != "lo" && $4 == "00" {found=1} END {exit !found}' /proc/net/if_inet6 2>/dev/null; then
+  echo "firewall: global IPv6 address present but ip6tables unusable: refusing to start" >&2
+  exit 1
+fi
+
+echo "firewall: applied (egress uid $EGRESS_UID, resolvers ${RESOLVERS[*]}, MCP from: $ALLOWED_NETWORKS)"

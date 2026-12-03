@@ -1,0 +1,2 @@
+# Scripts run in a Linux container: always LF, whatever the checkout platform.
+leclerc_drive/** text eol=lf

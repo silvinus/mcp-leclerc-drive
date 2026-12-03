@@ -55,7 +55,20 @@ et exécute chaque requête en `fetch` **dans la page**, pour que DataDome voie 
 | `leclerc/locator.ts` | `find_stores` via `api-recherchemagasins` (depuis une page `www.leclercdrive.fr`). |
 | `leclerc/throttle.ts` | File sérialisée + intervalle minimum + jitter + backoff. |
 | `store.ts` | Magasin actif, dans `~/.mcp-leclerc-drive/config.json`. |
-| `config.ts` | Variables d'environnement `LECLERC_*`, validées. |
+| `config.ts` | Variables d'environnement `LECLERC_*` et `MCP_*`, validées. `LECLERC_CHROME_ARGS` refuse les drapeaux gérés par le serveur (port de debug, profil…). |
+| `http.ts` | Transport Streamable HTTP (fork) : POST `/mcp` seulement, jeton Bearer obligatoire (comparaison en temps constant), sans état, `node:http` seul. Activé par `MCP_HTTP_PORT` + `MCP_TOKEN`. |
+| `egress-proxy.ts` | Proxy de sortie de l'add-on (fork) : CONNECT 443 seulement, liste d'hôtes, refus des adresses privées, journal JSON. |
+
+## Add-on Home Assistant (`leclerc_drive/`, `repository.yaml`)
+
+- Build : `Dockerfile` clone ce dépôt au commit `MCP_COMMIT`, puis `npm ci --ignore-scripts` et `tsc`.
+  **Après chaque changement de code : commit, puis mettre le nouveau SHA dans `MCP_COMMIT` et
+  augmenter `version` dans `config.yaml`.**
+- `leclerc-firewall` : iptables par utilisateur. Seul l'utilisateur `egress` (le proxy) sort, en 443
+  public ; `mcp` (serveur, Chromium, noVNC) n'a que le loopback. Pas d'IPv6.
+- `leclerc-run` vérifie le pare-feu au démarrage (fail closed), teste le sandbox Chromium, puis lance
+  les services sous des utilisateurs sans privilèges : proxy, Xvfb, x11vnc, websockify (ingress 8099),
+  serveur MCP HTTP (8766).
 
 Bundle Claude Desktop : `mcpb/manifest.json` + `scripts/build-mcpb.mjs`. Un nouveau tool ou prompt
 doit être ajouté au manifest (test de contrat). Tests : `test/` (`npm test`), surtout contre
@@ -87,5 +100,5 @@ doit être ajouté au manifest (test de contrat). Tests : `test/` (`npm test`), 
 | --- | --- | --- |
 | 0 | Fork + revue de sécurité par lecture (2026-12-03) | ✅ |
 | 1 | Adapter le fork : ce fichier, message `SiteChangedError` vers le fork | ✅ |
-| 2 | Choisir l'hébergement : PC, Surface (192.168.1.4) avec pont HTTP, ou Pi | ⏳ |
+| 2 | Hébergement : add-on HA sur le Pi, isolé (jamais sur la Surface, qui contient les secrets de Sylvain) | 🔄 |
 | 3 | Règles métier de panier (minimum 25 €, …) | ⏳ |

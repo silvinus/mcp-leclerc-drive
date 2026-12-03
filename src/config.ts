@@ -30,6 +30,12 @@ export interface LeclercConfig {
   chromePort: number;
   /** Headless is detectable by DataDome — default false (a window opens). */
   headless: boolean;
+  /** Extra Chrome flags (LECLERC_CHROME_ARGS), e.g. the egress proxy in the HA add-on. */
+  chromeArgs?: string[];
+
+  // --- Transport ---
+  /** Serve MCP over HTTP instead of stdio (MCP_HTTP_PORT); undefined = stdio. */
+  http?: HttpConfig;
 
   // --- Anti-strike (DataDome) throttling ---
   /** Minimum delay between two requests, in ms. */
@@ -40,6 +46,54 @@ export interface LeclercConfig {
   maxRetries: number;
   /** Base backoff for retries, in ms (doubles each attempt). */
   backoffBaseMs: number;
+}
+
+export interface HttpConfig {
+  /** Address to listen on (MCP_HTTP_HOST, default 127.0.0.1). */
+  host: string;
+  port: number;
+  /** Bearer token every request must carry (MCP_TOKEN, 32+ characters). */
+  token: string;
+}
+
+/** Flags that would hand the debug port or the profile to someone else: never from the environment. */
+const FORBIDDEN_CHROME_FLAGS = [
+  "--remote-debugging-port",
+  "--remote-debugging-address",
+  "--remote-debugging-pipe",
+  "--remote-allow-origins",
+  "--user-data-dir",
+  "--headless",
+  "--load-extension",
+];
+
+/** LECLERC_CHROME_ARGS: whitespace-separated `--flag` or `--flag=value` items. */
+export function parseChromeArgs(raw: string | undefined): string[] {
+  const args = (raw ?? "").split(/\s+/).filter(Boolean);
+  for (const a of args) {
+    if (!/^--[a-z0-9-]+(=\S+)?$/i.test(a)) {
+      throw new Error(`LECLERC_CHROME_ARGS : « ${a} » n'est pas un drapeau --nom ou --nom=valeur.`);
+    }
+    const name = a.split("=")[0].toLowerCase();
+    if (FORBIDDEN_CHROME_FLAGS.includes(name)) {
+      throw new Error(`LECLERC_CHROME_ARGS : ${name} est géré par le serveur et ne peut pas être fourni.`);
+    }
+  }
+  return args;
+}
+
+function httpConfig(): HttpConfig | undefined {
+  const rawPort = process.env.MCP_HTTP_PORT?.trim();
+  if (!rawPort) return undefined;
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error(`MCP_HTTP_PORT invalide : ${rawPort} (attendu : 1024 à 65535).`);
+  }
+  const token = process.env.MCP_TOKEN?.trim() ?? "";
+  if (token.length < 32) {
+    throw new Error("MCP_TOKEN manquant ou trop court (32 caractères au moins) : le mode HTTP exige un jeton.");
+  }
+  return { host: process.env.MCP_HTTP_HOST?.trim() || "127.0.0.1", port, token };
 }
 
 function intEnv(name: string, fallback: number): number {
@@ -82,6 +136,8 @@ export function loadConfig(): LeclercConfig {
     ),
     chromePort: port,
     headless: boolEnv("LECLERC_HEADLESS", false),
+    chromeArgs: parseChromeArgs(process.env.LECLERC_CHROME_ARGS),
+    http: httpConfig(),
     minIntervalMs: intEnv("LECLERC_MIN_INTERVAL_MS", 1000),
     jitterMs: intEnv("LECLERC_JITTER_MS", 400),
     maxRetries: intEnv("LECLERC_MAX_RETRIES", 3),
