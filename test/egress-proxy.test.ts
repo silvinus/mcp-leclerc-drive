@@ -18,10 +18,10 @@ test("allowlist: exact names and *.suffix", () => {
 });
 
 test("private and reserved addresses are refused", () => {
-  for (const a of ["127.0.0.1", "10.1.2.3", "172.30.32.2", "192.168.1.39", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.1", "not-an-ip"]) {
+  for (const a of ["127.0.0.1", "10.1.2.3", "172.30.32.2", "192.168.1.39", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.1", "::ffff:808:808", "0:0:0:0:0:ffff:c0a8:101", "64:ff9b::808:808", "not-an-ip"]) {
     assert.equal(isPrivateAddress(a), true, a);
   }
-  for (const a of ["8.8.8.8", "151.101.1.1", "2a00:1450:4007:80c::200e"]) {
+  for (const a of ["8.8.8.8", "1.1.1.1", "151.101.1.1", "2a00:1450:4007:80c::200e"]) {
     assert.equal(isPrivateAddress(a), false, a);
   }
 });

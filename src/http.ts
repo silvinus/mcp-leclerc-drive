@@ -38,20 +38,30 @@ export function bearerOk(header: string | undefined, token: string): boolean {
 
 class BodyTooLarge extends Error {}
 
+/** Past the cap, an oversized body is still read (and dropped) up to this size, so the
+ * client gets its 413 instead of a connection reset; beyond it, the connection is cut. */
+const DRAIN_LIMIT_BYTES = 4 * 1024 * 1024;
+
 function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const declared = Number(req.headers["content-length"] ?? "0");
+    if (declared > DRAIN_LIMIT_BYTES) {
+      reject(new BodyTooLarge());
+      req.destroy();
+      return;
+    }
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (c: Buffer) => {
       size += c.length;
-      if (size > max) {
-        reject(new BodyTooLarge());
+      if (size > DRAIN_LIMIT_BYTES) {
         req.destroy();
+        reject(new BodyTooLarge());
         return;
       }
-      chunks.push(c);
+      if (size <= max) chunks.push(c);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("end", () => (size > max ? reject(new BodyTooLarge()) : resolve(Buffer.concat(chunks))));
     req.on("error", reject);
   });
 }
@@ -83,7 +93,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, cfg: HttpConfig
   try {
     body = await readBody(req, MAX_BODY_BYTES);
   } catch (err) {
-    if (err instanceof BodyTooLarge) return sendText(res, 413, "Payload too large");
+    if (err instanceof BodyTooLarge) return sendText(res, 413, "Payload too large", { Connection: "close" });
     throw err;
   }
 

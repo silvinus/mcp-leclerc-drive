@@ -69,9 +69,11 @@ for (const [net, prefix] of [
   BLOCKED.addSubnet(net, prefix, "ipv4");
 }
 for (const [net, prefix] of [
+  // No ::ffff:0:0/96 here: BlockList checks IPv4 addresses against IPv6 rules as
+  // IPv4-mapped addresses, so that rule would block every IPv4 address.
+  // Mapped addresses are refused in isPrivateAddress() instead.
   ["::", 128],
   ["::1", 128],
-  ["::ffff:0:0", 96],
   ["64:ff9b::", 96],
   ["100::", 64],
   ["2001:db8::", 32],
@@ -86,6 +88,12 @@ for (const [net, prefix] of [
 export function isPrivateAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 0) return true;
+  if (family === 6) {
+    // Canonical form (URL normalizes `0:0:0:0:0:ffff:…` to `::ffff:…`). A DNS
+    // answer never needs an IPv4-mapped address: refuse them all.
+    const canonical = new URL(`http://[${address}]/`).hostname.toLowerCase();
+    if (canonical.startsWith("[::ffff:")) return true;
+  }
   return BLOCKED.check(address, family === 4 ? "ipv4" : "ipv6");
 }
 
