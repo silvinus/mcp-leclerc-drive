@@ -2,7 +2,8 @@
 # Container firewall, applied as root before anything else starts. Fail closed:
 # any error stops the add-on.
 #
-#   OUT  - loopback: allowed (local services: proxy 3128, CDP 9333, VNC 5900).
+#   OUT  - loopback: allowed (local services: proxy 3128, CDP 9333, VNC 5900),
+#          except a loopback DNS resolver, kept for the proxy.
 #        - user "egress" (the proxy) only: DNS to the container's resolver, then
 #          TCP 443 to public addresses. Private ranges are dropped for it too.
 #        - everyone else (Chromium, the MCP server, noVNC): nothing.
@@ -32,6 +33,11 @@ for net in $ALLOWED_NETWORKS; do
   ipt -A INPUT -p tcp --dport "$MCP_PORT" -s "$net" -j ACCEPT
 done
 
+# The container's resolver may sit on loopback (Docker's embedded DNS, 127.0.0.11):
+# only the proxy may reach it, otherwise Chromium could leak data in DNS queries.
+for r in "${RESOLVERS[@]}"; do
+  case "$r" in 127.*) ipt -A OUTPUT -d "$r" -m owner ! --uid-owner "$EGRESS_UID" -j DROP ;; esac
+done
 ipt -A OUTPUT -o lo -j ACCEPT
 ipt -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 for r in "${RESOLVERS[@]}"; do

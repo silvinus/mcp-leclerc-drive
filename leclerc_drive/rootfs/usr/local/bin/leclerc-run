@@ -37,8 +37,12 @@ if probe egress 192.168.1.1 443 || probe egress 172.30.32.1 443; then
   echo "leclerc: le pare-feu laisse le proxy joindre le réseau local : arrêt" >&2
   exit 1
 fi
+if drop mcp timeout 5 getent ahosts www.leclercdrive.fr >/dev/null 2>&1; then
+  echo "leclerc: l'utilisateur mcp peut faire des requêtes DNS : arrêt" >&2
+  exit 1
+fi
 if probe egress 1.1.1.1 443; then
-  echo "leclerc: pare-feu vérifié (mcp : aucune sortie ; proxy : 443 public seulement)"
+  echo "leclerc: pare-feu vérifié (mcp : aucune sortie, pas de DNS ; proxy : 443 public seulement)"
 else
   echo "leclerc: avertissement : le proxy ne joint pas Internet (réseau ?)" >&2
 fi
@@ -73,6 +77,7 @@ start() { "$@" & PIDS+=("$!"); }
 
 start drop egress env PROXY_PORT=3128 PROXY_MODE="$PROXY_MODE" PROXY_ALLOW="$PROXY_ALLOW" \
   node /app/dist/egress-proxy.js
+install -d -o root -g root -m 1777 /tmp/.X11-unix
 start drop mcp Xvfb :99 -screen 0 1280x800x24 -nolisten tcp -ac
 sleep 2
 start drop mcp x11vnc -display :99 -localhost -rfbport 5900 -forever -shared -nopw -quiet -noxdamage

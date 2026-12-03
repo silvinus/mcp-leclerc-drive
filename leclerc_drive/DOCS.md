@@ -7,7 +7,8 @@ aucune validation, aucun créneau, aucun paiement.
 
 - **Pare-feu interne** (iptables, par utilisateur), vérifié à chaque démarrage. Si une vérification
   échoue, l'add-on refuse de démarrer.
-  - Le serveur MCP, Chromium et noVNC n'ont **aucune sortie réseau**, pas même le DNS.
+  - Le serveur MCP, Chromium et noVNC n'ont **aucune sortie réseau**, pas même le DNS (vérifié au
+    démarrage).
   - Seul le proxy filtrant sort, en HTTPS (443) vers des adresses publiques uniquement : jamais le
     réseau local ni Home Assistant.
 - **Proxy filtrant** : il n'accepte que les hôtes de `proxy_allow` et journalise chaque connexion
@@ -22,7 +23,7 @@ aucune validation, aucun créneau, aucun paiement.
 | Option | Rôle |
 | --- | --- |
 | `token` | Jeton Bearer exigé par le MCP (32 caractères au moins : `openssl rand -hex 32`). |
-| `mcp_allowed_networks` | Réseaux autorisés à joindre le port MCP 8766. |
+| `mcp_allowed_networks` | Réseaux autorisés à joindre le port MCP 8766. Via l'add-on Tailscale, les connexions arrivent depuis la passerelle Docker : ajouter `172.30.32.1/32` (le jeton reste exigé). |
 | `proxy_mode` | `enforce` (bloque hors liste) ou `observe` (laisse passer mais journalise `would-block`, pour compléter la liste une fois). |
 | `proxy_allow` | Hôtes autorisés : `nom.tld` ou `*.nom.tld`. |
 
