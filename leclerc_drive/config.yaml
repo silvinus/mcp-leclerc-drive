@@ -1,5 +1,5 @@
 name: Leclerc Drive MCP
-version: "0.1.4"
+version: "0.2.0"
 slug: leclerc_drive_mcp
 description: Panier Leclerc Drive pour Claude (MCP). Chromium isolé, seule sortie un proxy filtrant.
 url: https://github.com/silvinus/mcp-leclerc-drive
@@ -25,18 +25,20 @@ map:
 ports:
   8766/tcp: 8766
 ports_description:
-  8766/tcp: MCP (Streamable HTTP /mcp, jeton Bearer obligatoire)
+  8766/tcp: MCP (Streamable HTTP /mcp, jeton Bearer obligatoire ; /status en lecture seule avec status_token)
 # La session Leclerc (cookies) reste hors des sauvegardes HA : il faudra se reconnecter après une restauration.
 backup_exclude:
   - "home/.mcp-leclerc-drive/chrome"
   - "home/.mcp-leclerc-drive/chrome/**"
 options:
   token: ""
+  status_token: ""
   mcp_allowed_networks:
     - 192.168.1.0/24
   proxy_mode: enforce
 schema:
   token: password
+  status_token: password?
   mcp_allowed_networks:
     - str
   proxy_mode: list(enforce|observe)

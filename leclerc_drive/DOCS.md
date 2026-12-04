@@ -24,6 +24,7 @@ aucune validation, aucun créneau, aucun paiement.
 | --- | --- |
 | `token` | Jeton Bearer exigé par le MCP (32 caractères au moins : `openssl rand -hex 32`). |
 | `mcp_allowed_networks` | Réseaux autorisés à joindre le port MCP 8766. Via l'add-on Tailscale, les connexions arrivent depuis la passerelle Docker : ajouter `172.30.32.1/32` (le jeton reste exigé). |
+| `status_token` | Facultatif : jeton du tableau de bord en lecture seule `GET /status` (voir plus bas). Vide : pas de `/status`. |
 | `proxy_mode` | `enforce` (bloque hors liste) ou `observe` (laisse passer mais journalise `would-block`, pour compléter la liste une fois). |
 
 ## Hôtes autorisés : `proxy-allow.txt`

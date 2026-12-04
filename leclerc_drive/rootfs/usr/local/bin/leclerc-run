@@ -6,6 +6,8 @@ set -euo pipefail
 
 OPTIONS=/data/options.json
 TOKEN=$(jq -r '.token // ""' "$OPTIONS")
+# Optional: read-only GET /status for a Home Assistant dashboard, behind its own token.
+STATUS_TOKEN=$(jq -r '.status_token // ""' "$OPTIONS")
 PROXY_MODE=$(jq -r '.proxy_mode // "enforce"' "$OPTIONS")
 # Allowed hosts: /config/proxy-allow.txt (= /addon_configs/<slug>/ on the HA side),
 # editable without a new build; created with the defaults on first start.
@@ -27,6 +29,12 @@ NETWORKS=$(jq -r '(.mcp_allowed_networks // []) | join(" ")' "$OPTIONS")
 if [ "${#TOKEN}" -lt 32 ]; then
   echo "leclerc: option 'token' manquante ou trop courte (32 caractères au moins, ex. openssl rand -hex 32)" >&2
   exit 1
+fi
+if [ -n "$STATUS_TOKEN" ]; then
+  if [ "${#STATUS_TOKEN}" -lt 32 ] || [ "$STATUS_TOKEN" = "$TOKEN" ]; then
+    echo "leclerc: option 'status_token' : 32 caractères au moins, et différente de 'token'" >&2
+    exit 1
+  fi
 fi
 for net in $NETWORKS; do
   [[ "$net" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]] || { echo "leclerc: réseau invalide: $net" >&2; exit 1; }
@@ -82,6 +90,13 @@ CHROME_ARGS+=" --disable-background-networking --disable-component-update --disa
 CHROME_ARGS+=" --disable-domain-reliability --no-pings --disable-breakpad"
 CHROME_ARGS+=" --disable-dev-shm-usage --disable-gpu --window-size=1280,800 --start-maximized"
 CHROME_ARGS+=" --no-sandbox"
+# Chromium's own Google services (blocked by the proxy anyway): not even tried.
+CHROME_ARGS+=" --disable-features=AutofillServerCommunication,OptimizationHints,OptimizationHintsFetching,OptimizationGuideModelDownloading,MediaRouter"
+
+# --- Dashboard history (prices seen, daily cart totals), readable from HA -------------
+install -d -o mcp -g mcp -m 0750 /config/historique
+# Files dropped there from HA (an imported history) must stay appendable by mcp.
+find /config/historique -maxdepth 1 -type f -name '*.jsonl' -exec chown mcp:mcp {} + -exec chmod 0640 {} +
 
 # --- Services -------------------------------------------------------------------------
 PIDS=()
@@ -95,10 +110,11 @@ sleep 2
 start drop mcp x11vnc -display :99 -localhost -rfbport 5900 -forever -shared -nopw -quiet -noxdamage
 start drop mcp websockify --web /opt/novnc 0.0.0.0:8099 127.0.0.1:5900
 start drop mcp env -i HOME=/data/home PATH=/usr/local/bin:/usr/bin:/bin DISPLAY=:99 \
-  MCP_HTTP_PORT=8766 MCP_HTTP_HOST=0.0.0.0 MCP_TOKEN="$TOKEN" \
+  MCP_HTTP_PORT=8766 MCP_HTTP_HOST=0.0.0.0 MCP_TOKEN="$TOKEN" MCP_STATUS_TOKEN="$STATUS_TOKEN" \
+  LECLERC_PRICE_LOG=/config/historique/prix.jsonl \
   LECLERC_CHROME_PATH=/usr/bin/chromium LECLERC_CHROME_ARGS="$CHROME_ARGS" \
   node /app/dist/index.js
-unset TOKEN
+unset TOKEN STATUS_TOKEN
 
 trap 'kill "${PIDS[@]}" 2>/dev/null || true' TERM INT
 wait -n "${PIDS[@]}"
