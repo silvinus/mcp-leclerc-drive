@@ -58,6 +58,7 @@ et exécute chaque requête en `fetch` **dans la page**, pour que DataDome voie 
 | `config.ts` | Variables d'environnement `LECLERC_*` et `MCP_*`, validées. `LECLERC_CHROME_ARGS` refuse les drapeaux gérés par le serveur (port de debug, profil…). |
 | `http.ts` | Transport Streamable HTTP (fork) : POST `/mcp` seulement, jeton Bearer obligatoire (comparaison en temps constant), sans état, `node:http` seul. Activé par `MCP_HTTP_PORT` + `MCP_TOKEN`. |
 | `egress-proxy.ts` | Proxy de sortie de l'add-on (fork) : CONNECT 443 seulement, liste d'hôtes, refus des adresses privées, journal JSON. |
+| `watch.ts` | Relecture quotidienne en lecture seule (fork) : habituels du compte et panier à heure fixe (`LECLERC_WATCH_USUALS` / `LECLERC_WATCH_CART`), pour les promos et contrôles de `/status`. |
 
 ## Add-on Home Assistant (`leclerc_drive/`, `repository.yaml`)
 

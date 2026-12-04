@@ -222,6 +222,7 @@ export class LeclercClient {
     }
     if (!html.includes("ProduitHabituels")) throw new SiteChangedError("sa page de produits habituels");
     const products = this.pageProducts(html, "sa page de produits habituels");
+    this.status?.recordUsuals(products);
     this.leclercUsualsCache = { key, at: Date.now(), products };
     return products;
   }

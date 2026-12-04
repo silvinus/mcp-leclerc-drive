@@ -39,6 +39,7 @@ import { Throttler } from "./leclerc/throttle.js";
 import { StatusLog } from "./status.js";
 import { StoreState } from "./store.js";
 import { Usuals } from "./usuals.js";
+import { startWatch, WatchJob } from "./watch.js";
 
 /** Most products add_many takes in one call: a weekly shop, not a bulk loop. */
 export const ADD_MANY_MAX_ITEMS = 30;
@@ -597,6 +598,29 @@ async function main() {
     where =
       `HTTP on ${config.http.host}:${config.http.port}/mcp, token required` +
       (config.http.statusToken ? ", read-only /status on" : "");
+    // Daily read-only refresh for /status: usual products (offers) and the cart (price or stock moved).
+    const jobs: WatchJob[] = [];
+    if (config.watchUsualsAt) {
+      jobs.push({ name: "habituels", at: config.watchUsualsAt, run: async () => void (await client.leclercUsuals()) });
+    }
+    if (config.watchCartAt) jobs.push({ name: "panier", at: config.watchCartAt, run: async () => void (await client.getCart()) });
+    if (jobs.length > 0) {
+      startWatch(
+        jobs.map((j) => ({
+          ...j,
+          run: async () => {
+            if (!store.chosenOrUndefined()) return; // no drive chosen: nothing to read
+            await j.run();
+            statusLog.recordSuccess(client.loggedIn);
+          },
+        })),
+        (job, err) => {
+          statusLog.recordError(err, isBlocking(err));
+          console.error(`mcp-leclerc-drive: lecture quotidienne « ${job.name} » :`, err instanceof Error ? err.message : err);
+        },
+      );
+      where += `, daily reads: ${jobs.map((j) => `${j.name} ${j.at}`).join(", ")}`;
+    }
   } else {
     const transport = new StdioServerTransport();
     transport.onclose = () => void shutdown();

@@ -25,6 +25,8 @@ aucune validation, aucun créneau, aucun paiement.
 | `token` | Jeton Bearer exigé par le MCP (32 caractères au moins : `openssl rand -hex 32`). |
 | `mcp_allowed_networks` | Réseaux autorisés à joindre le port MCP 8766. Via l'add-on Tailscale, les connexions arrivent depuis la passerelle Docker : ajouter `172.30.32.1/32` (le jeton reste exigé). |
 | `status_token` | Facultatif : jeton du tableau de bord en lecture seule `GET /status` (voir plus bas). Vide : pas de `/status`. |
+| `watch_usuals_time` | Facultatif (`HH:MM`, défaut `08:30`, vide : désactivé) : chaque jour à cette heure, lit une fois la page « Mes produits habituels » du compte, pour que `/status` signale les promos et les prix au plus bas sur ces produits. |
+| `watch_cart_time` | Facultatif (`HH:MM`, défaut `17:30`, vide : désactivé) : chaque jour à cette heure, relit le panier, pour que `/status` signale une ligne devenue indisponible ou dont le prix a changé depuis l'ajout. |
 | `proxy_mode` | `enforce` (bloque hors liste) ou `observe` (laisse passer mais journalise `would-block`, pour compléter la liste une fois). |
 
 ## Hôtes autorisés : `proxy-allow.txt`
@@ -57,8 +59,12 @@ Avec l'option `status_token` (32 caractères au moins, différente de `token`), 
 serveur l'a vu en dernier, l'état de la session Leclerc, le total du panier de chaque jour, et
 l'historique des prix des produits passés par le panier ou mémorisés en habituels.
 
-Rien n'est demandé à Leclerc pour ce tableau de bord : les prix sont notés au passage des
-recherches et des lectures du panier. L'historique est dans `/addon_configs/<slug>/historique/`
+Les prix sont notés au passage des recherches et des lectures du panier. En plus, avec
+`watch_usuals_time` et `watch_cart_time`, l'add-on lit lui-même, une fois par jour, la page des
+produits habituels (une requête) et le panier : lecture seule, rien n'est jamais modifié ni
+commandé. `/status` donne alors, dans `products`, un champ `deal` (`promo` ou `prix_bas`, avec
+`since`) sur les produits habituels intéressants ce jour-là, et, dans `cart.items`, `available` et
+`addedPrice` (prix au moment de l'ajout). L'historique est dans `/addon_configs/<slug>/historique/`
 (`prix.jsonl`, `paniers.jsonl`), une ligne JSON par relevé.
 
 Exemple côté HA (`configuration.yaml`, le jeton dans `secrets.yaml`) :

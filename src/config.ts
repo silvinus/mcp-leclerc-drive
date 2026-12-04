@@ -35,6 +35,10 @@ export interface LeclercConfig {
 
   /** Price journal for the dashboard (LECLERC_PRICE_LOG); default ~/.mcp-leclerc-drive/prix.jsonl. */
   priceLogFile?: string;
+  /** Daily read of the account's usual products, "HH:MM" (LECLERC_WATCH_USUALS; HTTP mode only). */
+  watchUsualsAt?: string;
+  /** Daily read of the cart, "HH:MM" (LECLERC_WATCH_CART; HTTP mode only). */
+  watchCartAt?: string;
 
   // --- Transport ---
   /** Serve MCP over HTTP instead of stdio (MCP_HTTP_PORT); undefined = stdio. */
@@ -156,11 +160,21 @@ export function loadConfig(): LeclercConfig {
     chromeArgs: parseChromeArgs(process.env.LECLERC_CHROME_ARGS),
     priceLogFile: process.env.LECLERC_PRICE_LOG?.trim() ? resolve(process.env.LECLERC_PRICE_LOG.trim()) : undefined,
     http: httpConfig(),
+    watchUsualsAt: clockEnv("LECLERC_WATCH_USUALS"),
+    watchCartAt: clockEnv("LECLERC_WATCH_CART"),
     minIntervalMs: intEnv("LECLERC_MIN_INTERVAL_MS", 1000),
     jitterMs: intEnv("LECLERC_JITTER_MS", 400),
     maxRetries: intEnv("LECLERC_MAX_RETRIES", 3),
     backoffBaseMs: intEnv("LECLERC_BACKOFF_BASE_MS", 1500),
   };
+}
+
+/** An optional time of day, "HH:MM"; empty → undefined. */
+function clockEnv(name: string): string | undefined {
+  const v = process.env[name]?.trim();
+  if (!v) return undefined;
+  if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(v)) throw new Error(`${name} invalide : « ${v} » (attendu : HH:MM, ex. 08:30).`);
+  return v;
 }
 
 /** Store path segment used by the backend (no cosmetic slug). */

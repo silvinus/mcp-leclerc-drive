@@ -18,6 +18,10 @@ published them to npm. This repository continues from 0.3.0.
   habituels" page (logged-in account), filtered by words like `browse_offers`, or by aisle with
   `rayon` (an unknown aisle lists the aisles). For a cart, these products come first: another one
   only if it is cheaper per kilo or litre.
+- Daily read-only refresh (`LECLERC_WATCH_USUALS`, `LECLERC_WATCH_CART`, add-on options
+  `watch_usuals_time` / `watch_cart_time`): once a day the server reads the account's usual products
+  and the cart. `/status` then flags usual products on offer or at their lowest price (`deal`), and
+  gives each cart line its availability and the price it went in at (`available`, `addedPrice`).
 - Read-only `GET /status` for a dashboard (cart, session, daily cart totals, price history),
   behind its own token (`MCP_STATUS_TOKEN`).
 

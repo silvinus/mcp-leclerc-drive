@@ -13,7 +13,7 @@
  * - The last cart total of each day, as a stand-in for the day's order.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -37,8 +37,22 @@ export interface PriceObservation {
   unit?: string;
   promo: boolean;
   promoPrice?: number;
+  /** The site's offer text, when the product is on offer. */
+  offer?: string;
   /** Seen as a cart line. */
   inCart?: boolean;
+}
+
+/** Why a usual product of the account stands out today. */
+export interface Deal {
+  /** "promo": on offer; "prix_bas": below every price seen on earlier days. */
+  reason: "promo" | "prix_bas";
+  /** First day of the current run of days the deal held. */
+  since: string;
+  offer?: string;
+  promoPrice?: number;
+  /** Lowest price seen on earlier days ("prix_bas"). */
+  prevMin?: number;
 }
 
 export interface TrackedProduct {
@@ -57,6 +71,10 @@ export interface TrackedProduct {
   change30d: number;
   /** One point per day the price was seen: [date, price]. */
   history: Array<[string, number]>;
+  /** A usual product of the Leclerc account (its "Mes produits habituels" page). */
+  usual?: boolean;
+  /** Set when that usual product is a good buy today. */
+  deal?: Deal;
 }
 
 export interface StatusSnapshot {
@@ -73,7 +91,17 @@ export interface StatusSnapshot {
     total: number;
     itemCount: number;
     lines: number;
-    items: Array<{ id: string; label: string; quantity: number; price: number; lineTotal: number }>;
+    items: Array<{
+      id: string;
+      label: string;
+      quantity: number;
+      price: number;
+      lineTotal: number;
+      /** Orderable when the cart was read. */
+      available?: boolean;
+      /** Unit price when the line went into the cart (first cart reading of the day). */
+      addedPrice?: number;
+    }>;
   } | null;
   dailyCarts: Array<{ date: string; total: number; itemCount: number }>;
   products: TrackedProduct[];
@@ -111,6 +139,7 @@ function observationOf(p: Product, day: string, inCart: boolean): PriceObservati
   const unit = unitOf(p.pricePerUnit);
   if (unit) o.unit = unit;
   if (p.promoPrice !== undefined && p.promoPrice > 0) o.promoPrice = round2(p.promoPrice);
+  if (p.offer) o.offer = p.offer.slice(0, 160);
   if (inCart) o.inCart = true;
   return o;
 }
@@ -131,6 +160,7 @@ function parseLine(line: string): PriceObservation | undefined {
       unit: typeof o.unit === "string" ? o.unit.slice(0, 12) : undefined,
       promo: o.promo === true,
       promoPrice: typeof o.promoPrice === "number" && o.promoPrice > 0 ? o.promoPrice : undefined,
+      offer: typeof o.offer === "string" ? o.offer.slice(0, 160) : undefined,
       inCart: o.inCart === true ? true : undefined,
     };
   } catch {
@@ -161,15 +191,20 @@ export class StatusLog {
   private lastOk: string | null = null;
   private lastError: StatusSnapshot["session"]["lastError"] = null;
   private writeFailed = false;
+  /** The Leclerc account's usual products, as last read (kept across restarts). */
+  private leclercUsualIds = new Set<string>();
 
   /** The daily cart totals, next to the price journal. */
   private readonly cartsFile: string;
+  /** The ids of the account's usual products, next to the price journal. */
+  private readonly usualsFile: string;
 
   constructor(
     private readonly file: string = PRICE_LOG_FILE,
     private readonly now: () => Date = () => new Date(),
   ) {
     this.cartsFile = join(dirname(file), "paniers.jsonl");
+    this.usualsFile = join(dirname(file), "habituels-leclerc.json");
     this.load();
   }
 
@@ -192,6 +227,64 @@ export class StatusLog {
     } catch {
       /* unreadable: no daily totals */
     }
+    try {
+      if (existsSync(this.usualsFile)) {
+        const ids = JSON.parse(readFileSync(this.usualsFile, "utf8")) as unknown;
+        if (Array.isArray(ids)) {
+          this.leclercUsualIds = new Set(ids.filter((x): x is string => typeof x === "string" && /^\d{1,12}$/.test(x)));
+        }
+      }
+    } catch {
+      /* unreadable: no usual products until the next read */
+    }
+  }
+
+  /** The account's usual products, just read from its page (their prices go through recordProducts). */
+  recordUsuals(products: Product[]): void {
+    const ids = products.map((p) => p.id).filter((id) => /^\d{1,12}$/.test(id));
+    if (ids.length === 0) return;
+    this.leclercUsualIds = new Set(ids);
+    if (this.writeFailed) return;
+    try {
+      mkdirSync(dirname(this.usualsFile), { recursive: true });
+      writeFileSync(this.usualsFile, JSON.stringify([...this.leclercUsualIds]), "utf8");
+    } catch (err) {
+      this.writeFailed = true;
+      console.error("mcp-leclerc-drive: habituels non écrits :", err instanceof Error ? err.message : err);
+    }
+  }
+
+  /**
+   * Is this usual product a good buy on its last day seen (today or yesterday)?
+   * On offer, or below every price of the earlier days (two days of history at least).
+   */
+  private dealOf(id: string, today: string): Deal | undefined {
+    const all = this.byProduct.get(id);
+    const last = all?.at(-1);
+    if (!all || !last || last.date < daysBefore(today, 1)) return undefined;
+    // The day's last observation, per day, in order.
+    const perDay = new Map<string, PriceObservation>();
+    for (const o of all) perDay.set(o.date, o);
+    const days = [...perDay.values()];
+    const earlier = days.filter((o) => o.date < last.date).map((o) => o.price);
+    const isLow = (o: PriceObservation, before: number[]) => before.length >= 2 && o.price < Math.min(...before) - 0.005;
+    let reason: Deal["reason"] | undefined;
+    if (last.promo) reason = "promo";
+    else if (isLow(last, earlier)) reason = "prix_bas";
+    if (!reason) return undefined;
+    // Walk back over the days the same deal held.
+    let since = last.date;
+    for (let i = days.length - 2; i >= 0; i--) {
+      const o = days[i];
+      const held = reason === "promo" ? o.promo : isLow(o, days.slice(0, i).map((x) => x.price)) && o.price <= last.price + 0.005;
+      if (!held) break;
+      since = o.date;
+    }
+    const deal: Deal = { reason, since };
+    if (last.offer) deal.offer = last.offer;
+    if (last.promoPrice !== undefined) deal.promoPrice = last.promoPrice;
+    if (reason === "prix_bas") deal.prevMin = Math.min(...earlier);
+    return deal;
   }
 
   private append(file: string, lines: string[]): void {
@@ -245,6 +338,7 @@ export class StatusLog {
         quantity: i.quantity,
         price: round2(i.product.price),
         lineTotal: round2(i.lineTotal),
+        available: i.product.available,
       })),
     };
     this.noteDailyCart(at, this.cart.total, this.cart.itemCount);
@@ -267,6 +361,7 @@ export class StatusLog {
         quantity: change.quantity,
         price: round2(p.price),
         lineTotal: round2(change.line.lineTotal),
+        available: p.available,
       });
       this.recordProducts([p], true);
     }
@@ -299,7 +394,12 @@ export class StatusLog {
     const today = localDay(this.now());
     const since = daysBefore(today, HISTORY_DAYS);
     const since30 = daysBefore(today, 30);
-    const tracked = new Set<string>([...this.inCartIds, ...usualIds]);
+    const deals = new Map<string, Deal>();
+    for (const id of this.leclercUsualIds) {
+      const d = this.dealOf(id, today);
+      if (d) deals.set(id, d);
+    }
+    const tracked = new Set<string>([...this.inCartIds, ...usualIds, ...deals.keys()]);
     const products: TrackedProduct[] = [];
     for (const id of tracked) {
       const all = this.byProduct.get(id);
@@ -326,15 +426,31 @@ export class StatusLog {
         max: Math.max(...prices),
         change30d: round2(last.price - ref.price),
         history: [...perDay.entries()],
+        ...(this.leclercUsualIds.has(id) ? { usual: true } : {}),
+        ...(deals.has(id) ? { deal: deals.get(id) } : {}),
       });
     }
-    products.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen) || a.label.localeCompare(b.label, "fr"));
+    products.sort(
+      (a, b) =>
+        Number(Boolean(b.deal)) - Number(Boolean(a.deal)) ||
+        b.lastSeen.localeCompare(a.lastSeen) ||
+        a.label.localeCompare(b.label, "fr"),
+    );
     return {
       version,
       generated: this.now().toISOString(),
       storeId: this.storeId,
       session: { loggedIn: this.loggedIn, lastOk: this.lastOk, lastError: this.lastError },
-      cart: this.cart,
+      cart: this.cart && {
+        ...this.cart,
+        items: this.cart.items.map((i) => {
+          // The price when the line went in: the day's first cart reading, else the last one before.
+          const seen = (this.byProduct.get(i.id) ?? []).filter((o) => o.inCart);
+          const day = localDay(new Date(this.cart!.at));
+          const first = seen.find((o) => o.date === day) ?? seen.filter((o) => o.date < day).at(-1);
+          return first ? { ...i, addedPrice: first.price } : i;
+        }),
+      },
       dailyCarts: [...this.dailyCarts.entries()]
         .filter(([d]) => d >= since)
         .sort(([a], [b]) => a.localeCompare(b))

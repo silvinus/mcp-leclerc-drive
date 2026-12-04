@@ -9,6 +9,9 @@ TOKEN=$(jq -r '.token // ""' "$OPTIONS")
 # Optional: read-only GET /status for a Home Assistant dashboard, behind its own token.
 STATUS_TOKEN=$(jq -r '.status_token // ""' "$OPTIONS")
 PROXY_MODE=$(jq -r '.proxy_mode // "enforce"' "$OPTIONS")
+# Optional daily read-only refresh for /status (HH:MM, empty = off): usual products, cart.
+WATCH_USUALS=$(jq -r '.watch_usuals_time // ""' "$OPTIONS")
+WATCH_CART=$(jq -r '.watch_cart_time // ""' "$OPTIONS")
 # Allowed hosts: /config/proxy-allow.txt (= /addon_configs/<slug>/ on the HA side),
 # editable without a new build; created with the defaults on first start.
 ALLOW_FILE=/config/proxy-allow.txt
@@ -111,7 +114,7 @@ start drop mcp x11vnc -display :99 -localhost -rfbport 5900 -forever -shared -no
 start drop mcp websockify --web /opt/novnc 0.0.0.0:8099 127.0.0.1:5900
 start drop mcp env -i HOME=/data/home PATH=/usr/local/bin:/usr/bin:/bin DISPLAY=:99 \
   MCP_HTTP_PORT=8766 MCP_HTTP_HOST=0.0.0.0 MCP_TOKEN="$TOKEN" MCP_STATUS_TOKEN="$STATUS_TOKEN" \
-  LECLERC_PRICE_LOG=/config/historique/prix.jsonl \
+  LECLERC_PRICE_LOG=/config/historique/prix.jsonl   LECLERC_WATCH_USUALS="$WATCH_USUALS" LECLERC_WATCH_CART="$WATCH_CART" \
   LECLERC_CHROME_PATH=/usr/bin/chromium LECLERC_CHROME_ARGS="$CHROME_ARGS" \
   node /app/dist/index.js
 unset TOKEN STATUS_TOKEN
