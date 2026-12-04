@@ -12,6 +12,14 @@ published them to npm. This repository continues from 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- `list_leclerc_usuals`: the products the Leclerc account usually buys, read from its "Mes produits
+  habituels" page (logged-in account), filtered by words like `browse_offers`.
+- Read-only `GET /status` for a dashboard (cart, session, daily cart totals, price history),
+  behind its own token (`MCP_STATUS_TOKEN`).
+
+
 ## [0.5.0] - 2026-11-11
 
 Easier to install and to live with: a one-file install for Claude Desktop, usual products, offers,

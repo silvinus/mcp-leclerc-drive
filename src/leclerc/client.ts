@@ -194,6 +194,38 @@ export class LeclercClient {
     return products;
   }
 
+  /** The account's usual products page is heavy too (about 2 MB): kept a few minutes per store. */
+  private leclercUsualsCache: { key: string; at: number; products: Product[] } | undefined;
+
+  /**
+   * The products the Leclerc account usually buys, from its "Mes produits
+   * habituels" page (seen live 2026-12-04: the same product records as a
+   * search, grouped by aisle in one `pnlElementProduitHabituels` widget).
+   * Needs a logged-in account: a visitor has no usual products.
+   */
+  async leclercUsuals(): Promise<Product[]> {
+    const sel = this.store.current();
+    const key = `${sel.storeId}-${sel.noPR}`;
+    const cached = this.leclercUsualsCache;
+    if (cached && cached.key === key && Date.now() - cached.at < OFFERS_TTL_MS) return cached.products;
+    const res = await this.send(sel, "GET", `/${storePath(sel.storeId, sel.noPR)}/produits-habituels.aspx`, {
+      Accept: "text/html",
+    });
+    if (!res.ok) throw new Error(`Produits habituels HTTP ${res.status} (${res.statusText})`);
+    const html = await res.text();
+    this.readStorePage(html);
+    if (this.loggedIn === false) {
+      throw new Error(
+        "personne n'est connecté à Leclerc Drive dans la fenêtre Chrome du serveur : les produits " +
+          "habituels sont ceux du compte. Connecte-toi dans cette fenêtre, puis réessaie.",
+      );
+    }
+    if (!html.includes("ProduitHabituels")) throw new SiteChangedError("sa page de produits habituels");
+    const products = this.pageProducts(html, "sa page de produits habituels");
+    this.leclercUsualsCache = { key, at: Date.now(), products };
+    return products;
+  }
+
   /** The product records of a page (search, offers), without the cart's. */
   private pageProducts(html: string, what: string): Product[] {
     // The search page embeds product data inside `initOptions(...)` widget

@@ -125,6 +125,7 @@ example `claude_desktop_config.json`:
 | `update_quantity` | Set a line to an exact quantity (0 removes it). |
 | `remove_from_cart` | Remove a line. |
 | `get_cart` | The cart, line by line, with the total. |
+| `list_leclerc_usuals` | The products your Leclerc account usually buys (its « Mes produits habituels » page; logged-in account), filtered by words if you give some. |
 | `list_usuals` / `save_usual` / `forget_usual` | Your usual products: a short name for a product, per drive, kept on your computer. |
 | `diagnostic` | Checks the install (versions, Chrome, drive, session). Safe to paste in a bug report. |
 

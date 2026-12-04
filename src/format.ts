@@ -57,7 +57,7 @@ export function formatSearch(
   opts: { limit: number; onlyAvailable: boolean; sort?: SearchSort; what?: string },
 ): string {
   const what = opts.what ?? "produit(s)";
-  if (products.length === 0) return `Aucun ${what.replace("(s)", "")} trouvé pour « ${query} ».`;
+  if (products.length === 0) return `Aucun ${what.replace(/\(s\)/g, "")} trouvé pour « ${query} ».`;
   const pool = opts.onlyAvailable ? products.filter((p) => p.available) : products;
   if (pool.length === 0) return `Aucun produit disponible pour « ${query} » (${products.length} indisponible(s)).`;
   const sort = opts.sort ?? "pertinence";

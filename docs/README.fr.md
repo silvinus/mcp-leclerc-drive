@@ -98,6 +98,7 @@ Ouvrez ensuite le panier sur leclercdrive.fr et commandez vous-même.
 | `update_quantity` | Fixer une ligne à une quantité exacte (0 la retire). |
 | `remove_from_cart` | Retirer une ligne. |
 | `get_cart` | Le panier, ligne par ligne, avec le total. |
+| `list_leclerc_usuals` | Les produits que votre compte Leclerc achète habituellement (sa page « Mes produits habituels », compte connecté), filtrés par mots si vous en donnez. |
 | `list_usuals` / `save_usual` / `forget_usual` | Vos produits habituels : un nom court pour un produit, par drive, gardé sur votre ordinateur. |
 | `diagnostic` | Vérifie l'installation (versions, Chrome, drive, session). Peut être collé tel quel dans un rapport de bug. |
 

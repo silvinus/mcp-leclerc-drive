@@ -68,6 +68,7 @@ test("the server exposes exactly the cart-filling tools", async () => {
     "forget_usual",
     "get_cart",
     "get_store",
+    "list_leclerc_usuals",
     "list_usuals",
     "remove_from_cart",
     "save_usual",

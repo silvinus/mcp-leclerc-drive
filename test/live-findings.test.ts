@@ -47,6 +47,28 @@ test("offers: read from the promotions page once, then kept", async () => {
   assert.equal(chrome.fetches.filter((u) => u.includes("promotions.aspx")).length, 1);
 });
 
+// Seen live 2026-12-04: the account's usual products page carries the same
+// product records as a search, grouped by aisle in one widget.
+test("Leclerc usuals: read from the account's page once, then kept; refused for a visitor", async () => {
+  const usualsPage = (flag: string) =>
+    storePage([BREAD, { ...BREAD, iIdProduit: 2, sLibelleLigne1: "Lait demi-écrémé" }])
+      .replace("initOptions('x'", "initOptions('ctl00_main_ctl04_pnlElementProduitHabituels'")
+      .replace('{"Panier"', `{"fClientConnecte":${flag},"Panier"`);
+  const { chrome, client } = setup((url) =>
+    url.pathname.endsWith("/produits-habituels.aspx") ? { body: usualsPage("true") } : { body: storePage() },
+  );
+  assert.deepEqual((await client.leclercUsuals()).map((p) => p.id), ["1", "2"]);
+  await client.leclercUsuals();
+  assert.equal(chrome.fetches.filter((u) => u.includes("produits-habituels.aspx")).length, 1);
+
+  const visitor = setup(() => ({ body: usualsPage("false") }));
+  await assert.rejects(visitor.client.leclercUsuals(), /personne n'est connecté/);
+
+  // A page without the usual-products widget: the site changed, not "no usual products".
+  const changed = setup(() => ({ body: storePage([BREAD]) }));
+  await assert.rejects(changed.client.leclercUsuals(), /semble avoir changé/);
+});
+
 test("filterOffers: every word, whatever the accents and case, in the label or the family", () => {
   const p = (id: string, label: string, family?: string) => ({ id, label, family, price: 1, available: true });
   const all = [p("1", "Crème fraîche épaisse"), p("2", "Café moulu", "Cafes"), p("3", "Yaourt nature", "Cremerie")];
