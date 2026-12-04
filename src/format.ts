@@ -159,6 +159,31 @@ export function filterOffers(products: Product[], query: string): Product[] {
   });
 }
 
+/**
+ * Products whose family (the site's aisle) holds every word of `rayon`, as whole
+ * words, whatever the accents and case (all products without a rayon).
+ */
+export function filterFamily(products: Product[], rayon: string): Product[] {
+  const words = tokens(rayon);
+  if (words.length === 0) return products;
+  return products.filter((p) => {
+    const text = tokens(p.family ?? "");
+    return words.every((w) => text.some((t) => sameWord(t, w)));
+  });
+}
+
+/** The families of `products`, most products first, as "Cremerie (8)". */
+export function listFamilies(products: Product[]): string[] {
+  const counts = new Map<string, number>();
+  for (const p of products) {
+    const family = p.family ?? "Sans rayon";
+    counts.set(family, (counts.get(family) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"))
+    .map(([family, n]) => `${family} (${n})`);
+}
+
 export function formatUsuals(storeId: string, usuals: Usual[]): string {
   if (usuals.length === 0) {
     return `Aucun produit habituel pour le magasin ${storeId}. save_usual en mémorise un (un nom, un id produit).`;

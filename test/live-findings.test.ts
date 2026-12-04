@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { filterOffers, formatSearch, formatStores } from "../src/format.js";
+import { filterFamily, filterOffers, formatSearch, formatStores, listFamilies } from "../src/format.js";
 import { FoundStore } from "../src/leclerc/locator.js";
 import { loggedInFlag, sessionDriveFromUrl } from "../src/leclerc/parse.js";
 import { fakeChrome, Site } from "./fake-chrome.js";
@@ -82,6 +82,23 @@ test("filterOffers: every word, whatever the accents and case, in the label or t
   const text = formatSearch("café", filterOffers(all, "café"), { limit: 5, onlyAvailable: true, what: "produit(s) en promotion" });
   assert.match(text, /^1 produit\(s\) en promotion pour « café » :/);
   assert.match(formatSearch("thé", [], { limit: 5, onlyAvailable: true, what: "produit(s) en promotion" }), /Aucun produit en promotion trouvé/);
+});
+
+test("filterFamily: the rayon's words in the family only; listFamilies counts them", () => {
+  const p = (id: string, label: string, family?: string) => ({ id, label, family, price: 1, available: true });
+  const all = [
+    p("1", "Crème fraîche", "Cremerie"),
+    p("2", "Beurre doux", "Cremerie"),
+    p("3", "Jambon", "Charcuteries"),
+    p("4", "Lait Crèmerie du terroir", "Laits et Oeufs"),
+    p("5", "Sans famille"),
+  ];
+  assert.deepEqual(filterFamily(all, "CRÈMERIE").map((x) => x.id), ["1", "2"]);
+  assert.deepEqual(filterFamily(all, "charcuterie").map((x) => x.id), ["3"]);
+  assert.deepEqual(filterFamily(all, "laits oeufs").map((x) => x.id), ["4"]);
+  assert.equal(filterFamily(all, " ").length, 5);
+  assert.equal(filterFamily(all, "boucherie").length, 0);
+  assert.deepEqual(listFamilies(all), ["Cremerie (2)", "Charcuteries (1)", "Laits et Oeufs (1)", "Sans rayon (1)"]);
 });
 
 test("the session's drive is read from where www.leclercdrive.fr lands, and marked in find_stores", () => {

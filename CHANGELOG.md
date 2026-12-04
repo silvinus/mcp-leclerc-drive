@@ -15,7 +15,9 @@ published them to npm. This repository continues from 0.3.0.
 ### Added
 
 - `list_leclerc_usuals`: the products the Leclerc account usually buys, read from its "Mes produits
-  habituels" page (logged-in account), filtered by words like `browse_offers`.
+  habituels" page (logged-in account), filtered by words like `browse_offers`, or by aisle with
+  `rayon` (an unknown aisle lists the aisles). For a cart, these products come first: another one
+  only if it is cheaper per kilo or litre.
 - Read-only `GET /status` for a dashboard (cart, session, daily cart totals, price history),
   behind its own token (`MCP_STATUS_TOKEN`).
 
