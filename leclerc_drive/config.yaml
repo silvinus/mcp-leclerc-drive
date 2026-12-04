@@ -1,5 +1,5 @@
 name: Leclerc Drive MCP
-version: "0.2.1"
+version: "0.2.2"
 slug: leclerc_drive_mcp
 description: Panier Leclerc Drive pour Claude (MCP). Chromium isolé, seule sortie un proxy filtrant.
 url: https://github.com/silvinus/mcp-leclerc-drive
