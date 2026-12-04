@@ -38,6 +38,7 @@
     { "name": "update_quantity", "description": "Fixer la quantité d'une ligne du panier" },
     { "name": "remove_from_cart", "description": "Retirer un produit du panier" },
     { "name": "get_cart", "description": "Voir le panier et son total" },
+    { "name": "list_leclerc_usuals", "description": "Lister les produits habituels de votre compte Leclerc" },
     { "name": "list_usuals", "description": "Lister vos produits habituels" },
     { "name": "save_usual", "description": "Mémoriser un produit habituel sous un nom court" },
     { "name": "forget_usual", "description": "Oublier un produit habituel" },
