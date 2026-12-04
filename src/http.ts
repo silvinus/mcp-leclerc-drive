@@ -2,7 +2,9 @@
  * MCP over Streamable HTTP, for a server that runs on another machine than the
  * MCP client (the Home Assistant add-on).
  *
- * - One route, POST /mcp. Stateless: each request gets a fresh McpServer and
+ * - GET /status (only when MCP_STATUS_TOKEN is set): a read-only JSON snapshot
+ *   for a dashboard (see status.ts), behind its own bearer token.
+ * - POST /mcp. Stateless: each request gets a fresh McpServer and
  *   transport (the SDK forbids reusing a stateless transport); the Chrome session,
  *   request queue and store selection they drive are shared (see index.ts).
  * - Every request must carry `Authorization: Bearer <MCP_TOKEN>`, compared in
@@ -80,8 +82,28 @@ function webHeaders(req: IncomingMessage): Headers {
   return h;
 }
 
-async function handle(req: IncomingMessage, res: ServerResponse, cfg: HttpConfig, create: () => McpServer) {
+/** Builds the read-only dashboard snapshot (GET /status). */
+export type StatusProvider = () => unknown;
+
+async function handle(
+  req: IncomingMessage,
+  res: ServerResponse,
+  cfg: HttpConfig,
+  create: () => McpServer,
+  status?: StatusProvider,
+) {
   const path = (req.url ?? "/").split("?")[0];
+  if (path === "/status" && cfg.statusToken && status) {
+    // Its own token: whoever reads the dashboard cannot drive the cart.
+    if (!bearerOk(req.headers.authorization, cfg.statusToken)) {
+      return sendText(res, 401, "Unauthorized", { "WWW-Authenticate": 'Bearer realm="mcp-leclerc-drive-status"' });
+    }
+    if (req.method !== "GET") return sendText(res, 405, "Method not allowed", { Allow: "GET" });
+    req.resume();
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(status()));
+    return;
+  }
   if (path !== "/mcp") return sendText(res, 404, "Not found");
   if (!bearerOk(req.headers.authorization, cfg.token)) {
     return sendText(res, 401, "Unauthorized", { "WWW-Authenticate": 'Bearer realm="mcp-leclerc-drive"' });
@@ -120,9 +142,13 @@ async function handle(req: IncomingMessage, res: ServerResponse, cfg: HttpConfig
 }
 
 /** Listen on cfg.host:cfg.port; resolves once listening. */
-export function startHttpServer(cfg: HttpConfig, create: () => McpServer): Promise<Server> {
+export function startHttpServer(
+  cfg: HttpConfig,
+  create: () => McpServer,
+  status?: StatusProvider,
+): Promise<Server> {
   const server = createServer((req, res) => {
-    handle(req, res, cfg, create).catch((err) => {
+    handle(req, res, cfg, create, status).catch((err) => {
       console.error("mcp-leclerc-drive: HTTP request failed:", err instanceof Error ? err.message : err);
       if (!res.headersSent) sendText(res, 500, "Internal error");
       else res.end();

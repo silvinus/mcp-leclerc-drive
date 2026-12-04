@@ -33,6 +33,9 @@ export interface LeclercConfig {
   /** Extra Chrome flags (LECLERC_CHROME_ARGS), e.g. the egress proxy in the HA add-on. */
   chromeArgs?: string[];
 
+  /** Price journal for the dashboard (LECLERC_PRICE_LOG); default ~/.mcp-leclerc-drive/prix.jsonl. */
+  priceLogFile?: string;
+
   // --- Transport ---
   /** Serve MCP over HTTP instead of stdio (MCP_HTTP_PORT); undefined = stdio. */
   http?: HttpConfig;
@@ -54,6 +57,11 @@ export interface HttpConfig {
   port: number;
   /** Bearer token every request must carry (MCP_TOKEN, 32+ characters). */
   token: string;
+  /**
+   * Bearer token for GET /status, the read-only dashboard snapshot
+   * (MCP_STATUS_TOKEN, 32+ characters, not the MCP token). Unset: no /status.
+   */
+  statusToken?: string;
 }
 
 /** Flags that would hand the debug port or the profile to someone else: never from the environment. */
@@ -93,7 +101,16 @@ function httpConfig(): HttpConfig | undefined {
   if (token.length < 32) {
     throw new Error("MCP_TOKEN manquant ou trop court (32 caractères au moins) : le mode HTTP exige un jeton.");
   }
-  return { host: process.env.MCP_HTTP_HOST?.trim() || "127.0.0.1", port, token };
+  const statusToken = process.env.MCP_STATUS_TOKEN?.trim() || undefined;
+  if (statusToken !== undefined) {
+    if (statusToken.length < 32) {
+      throw new Error("MCP_STATUS_TOKEN trop court (32 caractères au moins).");
+    }
+    if (statusToken === token) {
+      throw new Error("MCP_STATUS_TOKEN doit être différent de MCP_TOKEN : il ne donne qu'une lecture.");
+    }
+  }
+  return { host: process.env.MCP_HTTP_HOST?.trim() || "127.0.0.1", port, token, statusToken };
 }
 
 function intEnv(name: string, fallback: number): number {
@@ -137,6 +154,7 @@ export function loadConfig(): LeclercConfig {
     chromePort: port,
     headless: boolEnv("LECLERC_HEADLESS", false),
     chromeArgs: parseChromeArgs(process.env.LECLERC_CHROME_ARGS),
+    priceLogFile: process.env.LECLERC_PRICE_LOG?.trim() ? resolve(process.env.LECLERC_PRICE_LOG.trim()) : undefined,
     http: httpConfig(),
     minIntervalMs: intEnv("LECLERC_MIN_INTERVAL_MS", 1000),
     jitterMs: intEnv("LECLERC_JITTER_MS", 400),

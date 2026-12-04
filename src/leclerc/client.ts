@@ -17,6 +17,7 @@ import { PageResponse, PageTarget } from "../browser.js";
 import { storePath } from "../config.js";
 import { BlockingError, isBlocking, SiteChangedError } from "../errors.js";
 import { isStoreHost } from "../hosts.js";
+import { StatusLog } from "../status.js";
 import { StoreSelection, StoreState } from "../store.js";
 import { AddManyItemResult, AddManyResult, Cart, CartChange, CartItem, Product } from "../types.js";
 import {
@@ -51,6 +52,8 @@ export class LeclercClient {
   constructor(
     private readonly http: PageHttp,
     private readonly store: StoreState,
+    /** Notes what is seen (prices, cart) for the dashboard; never makes a request. */
+    private readonly status?: StatusLog,
   ) {}
 
   /** Labels of the products seen this session (searches, cart), by id: no request needed to name one. */
@@ -217,6 +220,7 @@ export class LeclercClient {
       throw new SiteChangedError(what);
     }
     for (const p of products) this.remember(p);
+    this.status?.recordProducts(products);
     return products;
   }
 
@@ -265,7 +269,9 @@ export class LeclercClient {
     if (!Array.isArray(events)) {
       throw new Error("Réponse inattendue de Leclerc Drive au changement du panier.");
     }
-    return changeFromEvents(events, String(productId), target);
+    const change = changeFromEvents(events, String(productId), target);
+    this.status?.recordChange(change);
+    return change;
   }
 
   /** Add `quantity` units on top of what the cart already holds. */
@@ -379,12 +385,14 @@ export class LeclercClient {
     }
     const grandTotal =
       parseEuro(extractCartTotal(html)) ?? round2(items.reduce((s, i) => s + i.lineTotal, 0));
-    return {
+    const cart: Cart = {
       items,
       itemCount: items.reduce((s, i) => s + i.quantity, 0),
       total: round2(grandTotal),
       storeId: sel.storeId,
     };
+    this.status?.recordCart(cart);
+    return cart;
   }
 }
 

@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { ChromeSession } from "./browser.js";
 import { loadConfig } from "./config.js";
+import { isBlocking } from "./errors.js";
 import {
   filterOffers,
   formatAddMany,
@@ -33,6 +34,7 @@ import { LeclercClient } from "./leclerc/client.js";
 import { PageHttp } from "./leclerc/http.js";
 import { FoundStore, StoreLocator } from "./leclerc/locator.js";
 import { Throttler } from "./leclerc/throttle.js";
+import { StatusLog } from "./status.js";
 import { StoreState } from "./store.js";
 import { Usuals } from "./usuals.js";
 
@@ -53,6 +55,7 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 const config = loadConfig();
 // Chrome is spawned with this process's environment: the HTTP token must not go with it.
 delete process.env.MCP_TOKEN;
+delete process.env.MCP_STATUS_TOKEN;
 const browser = new ChromeSession({
   chromePath: config.chromePath,
   extraArgs: config.chromeArgs,
@@ -71,7 +74,9 @@ const http = new PageHttp(
     backoffBaseMs: config.backoffBaseMs,
   }),
 );
-const client = new LeclercClient(http, store);
+// What the server sees of prices and the cart, for a dashboard (GET /status in HTTP mode).
+const statusLog = new StatusLog(config.priceLogFile);
+const client = new LeclercClient(http, store, statusLog);
 const locator = new StoreLocator(http);
 const usuals = new Usuals();
 
@@ -116,8 +121,11 @@ export function createServer(): McpServer {
   /** Run a tool body; thrown errors become MCP error content. */
   async function run(body: () => Promise<string>) {
     try {
-      return asText(await body());
+      const text = await body();
+      statusLog.recordSuccess(client.loggedIn);
+      return asText(text);
     } catch (err) {
+      statusLog.recordError(err, isBlocking(err));
       return asError(err);
     }
   }
@@ -517,8 +525,14 @@ async function main() {
   let where: string;
   if (config.http) {
     // Streamable HTTP behind a bearer token (see http.ts): stdin is not the MCP channel.
-    await startHttpServer(config.http, createServer);
-    where = `HTTP on ${config.http.host}:${config.http.port}/mcp, token required`;
+    await startHttpServer(config.http, createServer, () => {
+      const s = store.chosenOrUndefined();
+      const usualIds = s ? usuals.list(s.storeId).map((u) => u.productId) : [];
+      return statusLog.snapshot(pkg.version, usualIds);
+    });
+    where =
+      `HTTP on ${config.http.host}:${config.http.port}/mcp, token required` +
+      (config.http.statusToken ? ", read-only /status on" : "");
   } else {
     const transport = new StdioServerTransport();
     transport.onclose = () => void shutdown();

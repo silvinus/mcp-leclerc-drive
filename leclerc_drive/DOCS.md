@@ -48,3 +48,31 @@ Pour trouver ce qui manque : passer `proxy_mode` à `observe`, refaire l'action,
 ```bash
 claude mcp add --scope user --transport http leclerc-drive http://<ip-du-pi>:8766/mcp --header "Authorization: Bearer <token>"
 ```
+
+## Tableau de bord Home Assistant : `/status`
+
+Avec l'option `status_token` (32 caractères au moins, différente de `token`), l'add-on sert
+`GET http://<ip-du-pi>:8766/status` en lecture seule, derrière ce second jeton : le panier tel que le
+serveur l'a vu en dernier, l'état de la session Leclerc, le total du panier de chaque jour, et
+l'historique des prix des produits passés par le panier ou mémorisés en habituels.
+
+Rien n'est demandé à Leclerc pour ce tableau de bord : les prix sont notés au passage des
+recherches et des lectures du panier. L'historique est dans `/addon_configs/<slug>/historique/`
+(`prix.jsonl`, `paniers.jsonl`), une ligne JSON par relevé.
+
+Exemple côté HA (`configuration.yaml`, le jeton dans `secrets.yaml`) :
+
+```yaml
+rest:
+  - resource: http://<ip-du-pi>:8766/status
+    headers:
+      Authorization: !secret leclerc_status_bearer   # "Bearer <status_token>"
+    scan_interval: 60
+    sensor:
+      - name: Panier Leclerc
+        unique_id: leclerc_panier
+        value_template: "{{ value_json.cart.total if value_json.cart else 0 }}"
+        unit_of_measurement: "€"
+        json_attributes_path: "$.cart"
+        json_attributes: [at, itemCount, lines, items]
+```
