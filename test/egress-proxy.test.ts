@@ -74,3 +74,33 @@ test("proxy refuses what it must, without touching the network", async () => {
   assert.deepEqual(reasons, ["not-allowed", "not-a-hostname", "port", "private-address 192.168.1.39", "plain-http"]);
   assert.ok(logs.every((l) => l.decision === "block"));
 });
+
+test("proxy asks the DNS again after a failure, a limited number of times", async () => {
+  const logs: Array<Record<string, unknown>> = [];
+  const calls = new Map<string, number>();
+  const resolve = async (h: string) => {
+    const n = (calls.get(h) ?? 0) + 1;
+    calls.set(h, n);
+    // A private answer shows the retry went through, without opening a real connection.
+    if (h === "flaky.example.org" && n === 2) return [{ address: "192.168.1.39", family: 4 }];
+    throw new Error("EAI_AGAIN");
+  };
+  const server = await startEgressProxy({
+    port: 0,
+    allow: ["*.example.org"],
+    mode: "enforce",
+    resolve,
+    log: (e) => logs.push(e),
+    dnsRetryMs: [1, 1],
+  });
+  const { port } = server.address() as AddressInfo;
+  try {
+    await rawConnect(port, "flaky.example.org:443");
+    await rawConnect(port, "down.example.org:443");
+  } finally {
+    server.close();
+  }
+  assert.deepEqual(logs.map((l) => l.reason), ["private-address 192.168.1.39", "dns-failure"]);
+  assert.equal(calls.get("flaky.example.org"), 2);
+  assert.equal(calls.get("down.example.org"), 3);
+});

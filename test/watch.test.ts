@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { BlockingError, isBlocking, isNetworkError, isSiteBlocking, navigationError } from "../src/errors.js";
 import { StatusLog } from "../src/status.js";
 import { Cart, Product } from "../src/types.js";
-import { dueJobs, parseClock, WatchJob } from "../src/watch.js";
+import { dueJobs, parseClock, startWatch, WatchJob } from "../src/watch.js";
 
 const journal = () => join(mkdtempSync(join(tmpdir(), "leclerc-test-watch-")), "prix.jsonl");
 const product = (id: string, price: number, extra: Partial<Product> = {}): Product => ({
@@ -82,4 +83,51 @@ test("the snapshot's cart lines carry their availability and the price they went
       ["2", 3, 3, false],
     ],
   );
+});
+
+test("navigation errors: a network cut is not a block, but still stops a batch", () => {
+  const cut = navigationError("https://x", "net::ERR_TUNNEL_CONNECTION_FAILED");
+  assert.deepEqual([isNetworkError(cut), isBlocking(cut), isSiteBlocking(cut)], [true, true, false]);
+  const refused = navigationError("https://x", "net::ERR_CONNECTION_RESET");
+  assert.deepEqual([isNetworkError(refused), isBlocking(refused), isSiteBlocking(refused)], [false, true, true]);
+});
+
+/** Run the watch on a simulated clock: `ticks` checks, one simulated minute apart; returns the minutes the job ran at. */
+async function simulate(fail: (run: number) => unknown, ticks: number): Promise<number[]> {
+  let minute = 0;
+  const ran: number[] = [];
+  const job: WatchJob = {
+    name: "habituels",
+    at: "08:30",
+    run: async () => {
+      ran.push(minute);
+      const err = fail(ran.length);
+      if (err) throw err;
+    },
+  };
+  const start = new Date("2026-12-08T08:30:00").getTime();
+  const stop = startWatch([job], () => undefined, {
+    retryable: isNetworkError,
+    now: () => new Date(start + minute * 60_000),
+    intervalMs: 1,
+  });
+  try {
+    for (; minute < ticks; minute++) await new Promise((r) => setTimeout(r, 40));
+  } finally {
+    stop();
+  }
+  return ran;
+}
+const cut = () => navigationError("https://x", "net::ERR_TUNNEL_CONNECTION_FAILED");
+
+test("a daily read cut by the network is tried again ten minutes later, then left alone", async () => {
+  assert.deepEqual(await simulate((n) => (n === 1 ? cut() : undefined), 25), [0, 10]);
+});
+
+test("a daily read that keeps failing on the network stops after three retries", async () => {
+  assert.deepEqual(await simulate(cut, 55), [0, 10, 20, 30]);
+});
+
+test("a daily read the site refused is not retried the same day", async () => {
+  assert.deepEqual(await simulate(() => new BlockingError("HTTP 403"), 25), [0]);
 });

@@ -18,7 +18,7 @@ import { z } from "zod";
 
 import { ChromeSession } from "./browser.js";
 import { loadConfig } from "./config.js";
-import { isBlocking } from "./errors.js";
+import { isNetworkError, isSiteBlocking } from "./errors.js";
 import {
   filterFamily,
   filterOffers,
@@ -130,7 +130,7 @@ export function createServer(): McpServer {
       statusLog.recordSuccess(client.loggedIn);
       return asText(text);
     } catch (err) {
-      statusLog.recordError(err, isBlocking(err));
+      statusLog.recordError(err, isSiteBlocking(err));
       return asError(err);
     }
   }
@@ -615,9 +615,10 @@ async function main() {
           },
         })),
         (job, err) => {
-          statusLog.recordError(err, isBlocking(err));
+          statusLog.recordError(err, isSiteBlocking(err));
           console.error(`mcp-leclerc-drive: lecture quotidienne « ${job.name} » :`, err instanceof Error ? err.message : err);
         },
+        { retryable: isNetworkError },
       );
       where += `, daily reads: ${jobs.map((j) => `${j.name} ${j.at}`).join(", ")}`;
     }

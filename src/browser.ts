@@ -22,7 +22,7 @@ import { mkdirSync } from "node:fs";
 import { homedir, platform } from "node:os";
 
 import { assertNotMainProfile, foreignChromeReason, writeLock } from "./chrome-profile.js";
-import { BlockingError } from "./errors.js";
+import { BlockingError, navigationError } from "./errors.js";
 import { ALLOWED_HOST_SOURCES, assertAllowedUrl } from "./hosts.js";
 
 export interface PageResponse {
@@ -338,7 +338,7 @@ export class ChromeSession {
     const loaded = this.waitEvent("Page.loadEventFired");
     const nav = await this.cdp("Page.navigate", { url: target.url });
     if (nav.result?.errorText) {
-      throw new BlockingError(`Chrome n'a pas pu ouvrir ${target.url} (${nav.result.errorText}).`);
+      throw navigationError(target.url, nav.result.errorText);
     }
     await loaded;
     await delay(this.opts.settleMs ?? 1800); // let the DataDome JS challenge resolve

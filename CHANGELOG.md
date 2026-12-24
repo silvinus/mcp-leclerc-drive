@@ -25,6 +25,12 @@ published them to npm. This repository continues from 0.3.0.
 - Read-only `GET /status` for a dashboard (cart, session, daily cart totals, price history),
   behind its own token (`MCP_STATUS_TOKEN`).
 
+### Fixed
+
+- A short network or DNS outage no longer leaves the session shown as blocked: the add-on's proxy asks
+  the DNS again, and a daily read that failed on the network is tried again, up to three times, ten
+  minutes apart. A read that Leclerc Drive refused is still not retried the same day.
+
 
 ## [0.5.0] - 2026-11-11
 

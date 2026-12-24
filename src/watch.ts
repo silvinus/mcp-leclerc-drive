@@ -22,6 +22,10 @@ export interface WatchJob {
 /** A job still runs this long after its time (the add-on was down, the Pi asleep…), then waits for tomorrow. */
 export const WATCH_WINDOW_MIN = 120;
 
+/** After a network cut, a job is tried again this many times at most, this far apart, inside its window. */
+export const WATCH_MAX_RETRIES = 3;
+export const WATCH_RETRY_MIN = 10;
+
 /** "8:30" or "08:30" → minutes after midnight; anything else → undefined. */
 export function parseClock(s: string | undefined): number | undefined {
   const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec((s ?? "").trim());
@@ -40,33 +44,43 @@ export function dueJobs(now: Date, jobs: WatchJob[], lastRun: Map<string, string
 
 /**
  * Check every minute and run what is due, one job at a time. A failed job is
- * not retried the same day (no hammering a blocked site). Returns a stop function.
+ * not retried the same day (no hammering a blocked site), unless `retryable`
+ * says the network failed: the site never saw that one. Returns a stop function.
  */
 export function startWatch(
   jobs: WatchJob[],
   onError: (job: WatchJob, err: unknown) => void,
-  now: () => Date = () => new Date(),
-  intervalMs = 60_000,
+  opts: { retryable?: (err: unknown) => boolean; now?: () => Date; intervalMs?: number } = {},
 ): () => void {
+  const now = opts.now ?? (() => new Date());
   const lastRun = new Map<string, string>();
+  const retries = new Map<string, { day: string; count: number; notBefore: number }>();
   let busy = false;
   const tick = async () => {
     if (busy) return;
     busy = true;
     try {
       for (const job of dueJobs(now(), jobs, lastRun)) {
-        lastRun.set(job.name, localDay(now()));
+        const day = localDay(now());
+        const retry = retries.get(job.name);
+        if (retry?.day === day && now().getTime() < retry.notBefore) continue;
+        lastRun.set(job.name, day);
         try {
           await job.run();
         } catch (err) {
           onError(job, err);
+          const count = (retry?.day === day ? retry.count : 0) + 1;
+          if (opts.retryable?.(err) && count <= WATCH_MAX_RETRIES) {
+            retries.set(job.name, { day, count, notBefore: now().getTime() + WATCH_RETRY_MIN * 60_000 });
+            lastRun.delete(job.name); // due again
+          }
         }
       }
     } finally {
       busy = false;
     }
   };
-  const timer = setInterval(() => void tick(), intervalMs);
+  const timer = setInterval(() => void tick(), opts.intervalMs ?? 60_000);
   timer.unref();
   return () => clearInterval(timer);
 }

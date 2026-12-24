@@ -33,6 +33,8 @@ export interface ProxyOptions {
   /** Resolver, replaceable in tests. */
   resolve?: (host: string) => Promise<Array<{ address: string; family: number }>>;
   log?: (entry: Record<string, unknown>) => void;
+  /** Pauses between DNS attempts, in ms (tests). */
+  dnsRetryMs?: number[];
 }
 
 const HOSTNAME = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -106,6 +108,24 @@ export function parseConnectTarget(target: string | undefined): { host: string; 
   return { host: m[1].toLowerCase(), port: Number(m[2]) };
 }
 
+/** Pauses before asking the DNS again: a short outage (the Pi restarting) should not fail a page. */
+const DNS_RETRY_MS = [1_000, 3_000];
+
+async function resolveWithRetry(
+  resolve: NonNullable<ProxyOptions["resolve"]>,
+  host: string,
+  pauses: number[],
+): ReturnType<NonNullable<ProxyOptions["resolve"]>> {
+  for (const pause of pauses) {
+    try {
+      return await resolve(host);
+    } catch {
+      await new Promise((r) => setTimeout(r, pause));
+    }
+  }
+  return resolve(host);
+}
+
 export function startEgressProxy(opts: ProxyOptions): Promise<ReturnType<typeof createServer>> {
   const allow = opts.allow.map(parseAllowEntry);
   const resolve = opts.resolve ?? ((h: string) => lookup(h, { all: true, verbatim: true }));
@@ -133,8 +153,9 @@ export function startEgressProxy(opts: ProxyOptions): Promise<ReturnType<typeof 
     const listed = hostAllowed(target.host, allow);
     if (!listed && opts.mode === "enforce") return deny("not-allowed", target.host);
 
-    resolve(target.host)
+    resolveWithRetry(resolve, target.host, opts.dnsRetryMs ?? DNS_RETRY_MS)
       .then((addrs) => {
+        if (client.destroyed) return; // Chrome gave up while the DNS was asked again
         if (addrs.length === 0) return deny("no-address", target.host);
         const bad = addrs.find((a) => isPrivateAddress(a.address));
         if (bad) return deny(`private-address ${bad.address}`, target.host);
