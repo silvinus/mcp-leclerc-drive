@@ -136,13 +136,18 @@ function readLock(profileDir: string): Lock | null {
   return null;
 }
 
-function pidAlive(pid: number): boolean {
+export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "EPERM";
   }
+}
+
+/** PID of the Chrome the server last started on this profile, or null. */
+export function lockedPid(profileDir: string): number | null {
+  return readLock(profileDir)?.pid ?? null;
 }
 
 /** The port Chrome itself says it listens on for this profile, if any. */

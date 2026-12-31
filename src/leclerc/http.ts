@@ -38,6 +38,11 @@ export class PageHttp {
     private readonly throttler: Throttler,
   ) {}
 
+  /** Open the browser window on `page` for a person, in turn with the requests. */
+  show(page: PageTarget): Promise<void> {
+    return this.throttler.run(() => this.browser.show(page));
+  }
+
   /**
    * `page` is called before each attempt, so a store selection that changed in
    * between (e.g. a corrected host) is picked up.

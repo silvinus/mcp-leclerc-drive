@@ -38,6 +38,7 @@ options:
   proxy_mode: enforce
   watch_usuals_time: "08:30"
   watch_cart_time: "17:30"
+  idle_close_minutes: 10
 schema:
   token: password
   status_token: password?
@@ -46,3 +47,4 @@ schema:
   proxy_mode: list(enforce|observe)
   watch_usuals_time: match(^([01]?[0-9]|2[0-3]):[0-5][0-9]$)?
   watch_cart_time: match(^([01]?[0-9]|2[0-3]):[0-5][0-9]$)?
+  idle_close_minutes: int(0,1440)?

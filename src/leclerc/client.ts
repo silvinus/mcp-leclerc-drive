@@ -112,6 +112,12 @@ export class LeclercClient {
     };
   }
 
+  /** Bring the browser window up on the drive (its site when none is chosen), for a person who wants to see it. */
+  showWindow(): Promise<void> {
+    const sel = this.store.chosenOrUndefined();
+    return this.http.show(sel ? this.storePage(sel) : { url: "https://www.leclercdrive.fr/" });
+  }
+
   /**
    * Remember the host the store page really lives on, so later sessions go
    * straight there instead of through a redirect (issue #1). Only if the

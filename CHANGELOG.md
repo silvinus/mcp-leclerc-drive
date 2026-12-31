@@ -14,6 +14,10 @@ published them to npm. This repository continues from 0.3.0.
 
 ### Added
 
+- Chrome can be closed when idle to free its memory (`LECLERC_IDLE_CLOSE_MIN`, add-on option
+  `idle_close_minutes`, 10 by default there; 0 = never). It quits cleanly, keeps its cookies, session
+  ones included, and starts again by itself for the next request or daily read. In the add-on it never
+  closes while the panel is open, and opening the panel brings it back.
 - `list_leclerc_usuals`: the products the Leclerc account usually buys, read from its "Mes produits
   habituels" page (logged-in account), filtered by words like `browse_offers`, or by aisle with
   `rayon` (an unknown aisle lists the aisles). For a cart, these products come first: another one

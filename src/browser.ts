@@ -21,7 +21,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { homedir, platform } from "node:os";
 
-import { assertNotMainProfile, foreignChromeReason, writeLock } from "./chrome-profile.js";
+import { assertNotMainProfile, foreignChromeReason, lockedPid, pidAlive, writeLock } from "./chrome-profile.js";
 import { BlockingError, navigationError } from "./errors.js";
 import { ALLOWED_HOST_SOURCES, assertAllowedUrl } from "./hosts.js";
 
@@ -60,6 +60,10 @@ export interface ChromeOptions {
   settleMs?: number;
   /** Extra flags, already validated (config.ts parseChromeArgs), e.g. the egress proxy. */
   extraArgs?: string[];
+  /** Quit Chrome after this long without a request, in ms, to free its memory; 0 or unset: never. */
+  idleCloseMs?: number;
+  /** Someone is using the window right now (see viewer.ts): not a time to quit it. */
+  inUse?: () => boolean;
 }
 
 const DEFAULT_CHROME: Record<string, string> = {
@@ -80,6 +84,9 @@ type Any = any;
 
 /** Longest wait for a Chrome this server started to answer on its debug port. */
 const LAUNCH_TIMEOUT_MS = 60_000;
+/** Longest wait for Chrome to quit by itself (it writes its cookies on the way out), then after a SIGTERM. */
+const QUIT_TIMEOUT_MS = 20_000;
+const TERM_TIMEOUT_MS = 10_000;
 /** Opening the working tab: attempts, and the timeout of each endpoint call. */
 const TAB_ATTEMPTS = 5;
 const TAB_TIMEOUT_MS = 10_000;
@@ -134,6 +141,11 @@ export class ChromeSession {
   private launching?: Promise<void>;
   /** The tab this session opened and works in. */
   private targetId?: string;
+  /** Requests under way: Chrome is never quit under them. */
+  private active = 0;
+  private idleTimer?: NodeJS.Timeout;
+  /** Chrome is on its way out: the next request waits, then starts a new one. */
+  private quitting?: Promise<void>;
 
   constructor(private readonly opts: ChromeOptions) {}
 
@@ -142,6 +154,7 @@ export class ChromeSession {
   }
 
   private async ensureLaunched(): Promise<void> {
+    await this.quitting?.catch(() => undefined); // still running: used as it is
     if (this.ws && this.ws.readyState === 1) return;
     if (!this.launching) {
       this.launching = this.launch().finally(() => {
@@ -149,6 +162,58 @@ export class ChromeSession {
       });
     }
     return this.launching;
+  }
+
+  /**
+   * Start Chrome on the profile and wait for its debug port. Tried twice: the
+   * server may be alone (a planned shop), and a slow start is left no half-open
+   * Chrome behind that would block every later one.
+   */
+  private async startChrome(base: string): Promise<Any> {
+    const { port, profileDir } = this.opts;
+    mkdirSync(profileDir, { recursive: true });
+    const args = [
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profileDir}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      ...(this.opts.extraArgs ?? []),
+      // Chrome is closed between uses: keep the cookies that otherwise last
+      // only as long as the browser runs, as its "continue where you left
+      // off" setting does. The tabs it brings back are closed in launch().
+      ...(this.opts.idleCloseMs ? ["--restore-last-session"] : []),
+      "about:blank",
+    ];
+    if (this.opts.headless) args.unshift("--headless=new");
+    let spawnError: Error | undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const child = spawn(this.chromeBinary(), args, { detached: true, stdio: "ignore" });
+      child.on("error", (err) => (spawnError = err));
+      child.unref();
+      // A first start on a slow machine (Raspberry Pi) can take well over 20 s.
+      const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
+      let version: Any;
+      while (!version && !spawnError && child.exitCode === null && Date.now() < deadline) {
+        await delay(500);
+        version = await tryJson(`${base}/json/version`, "GET", 5000);
+      }
+      const browserPath = devtoolsPath(version?.webSocketDebuggerUrl, "browser");
+      if (version && browserPath && child.pid && child.exitCode === null) {
+        writeLock(profileDir, child.pid, port, browserPath);
+        return version;
+      }
+      // exitCode set: this Chrome handed over to one already running on the
+      // profile (opened without the server) and quit; what answers is not ours.
+      if (spawnError || !child.pid || child.exitCode !== null) break;
+      child.kill();
+      if (!(await this.gone(child.pid, TERM_TIMEOUT_MS))) child.kill("SIGKILL");
+    }
+    throw new BlockingError(
+      `Chrome ne démarre pas sur le port ${port}. Vérifie que Google Chrome est installé (ou ` +
+        `définis LECLERC_CHROME_PATH), et qu'aucune fenêtre n'est déjà ouverte sur le profil ` +
+        `${profileDir} sans le serveur.` +
+        (spawnError ? ` (${spawnError.message})` : ""),
+    );
   }
 
   private async launch(): Promise<void> {
@@ -170,38 +235,7 @@ export class ChromeSession {
         );
       }
     } else {
-      mkdirSync(profileDir, { recursive: true });
-      const args = [
-        `--remote-debugging-port=${port}`,
-        `--user-data-dir=${profileDir}`,
-        "--no-first-run",
-        "--no-default-browser-check",
-        ...(this.opts.extraArgs ?? []),
-        "about:blank",
-      ];
-      if (this.opts.headless) args.unshift("--headless=new");
-      const child = spawn(this.chromeBinary(), args, { detached: true, stdio: "ignore" });
-      let spawnError: Error | undefined;
-      child.on("error", (err) => (spawnError = err));
-      child.unref();
-      // A first start on a slow machine (Raspberry Pi) can take well over 20 s.
-      const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
-      while (!version && !spawnError && child.exitCode === null && Date.now() < deadline) {
-        await delay(500);
-        version = await tryJson(`${base}/json/version`, "GET", 5000);
-      }
-      const browserPath = devtoolsPath(version?.webSocketDebuggerUrl, "browser");
-      // exitCode set: this Chrome handed over to one already running on the
-      // profile (opened without the server) and quit; what answers is not ours.
-      if (!version || !browserPath || !child.pid || child.exitCode !== null) {
-        throw new BlockingError(
-          `Chrome ne démarre pas sur le port ${port}. Vérifie que Google Chrome est installé (ou ` +
-            `définis LECLERC_CHROME_PATH), et qu'aucune fenêtre n'est déjà ouverte sur le profil ` +
-            `${profileDir} sans le serveur.` +
-            (spawnError ? ` (${spawnError.message})` : ""),
-        );
-      }
-      writeLock(profileDir, child.pid, port, browserPath);
+      version = await this.startChrome(base);
       launched = true;
     }
 
@@ -216,6 +250,12 @@ export class ChromeSession {
       if (launched) {
         const targets: Any[] = (await tryJson(`${base}/json/list`, "GET", TAB_TIMEOUT_MS)) || [];
         page = targets.find((t) => t.type === "page" && t.url === "about:blank");
+        // Tabs of the previous run (--restore-last-session): nobody is using them.
+        for (const t of page ? targets : []) {
+          if (t.type === "page" && t.id !== page.id && /^[A-Za-z0-9-]+$/.test(String(t.id))) {
+            await this.closeTab(t.id);
+          }
+        }
       }
       if (!page) page = await tryJson(`${base}/json/new?about:blank`, "PUT", TAB_TIMEOUT_MS);
     }
@@ -249,6 +289,106 @@ export class ChromeSession {
     this.attach(ws);
     await this.cdp("Page.enable");
     this.landedUrl = page.url || "";
+  }
+
+  /** Run `body` with Chrome kept open, then start counting idle time again. */
+  private async busy<T>(body: () => Promise<T>): Promise<T> {
+    this.active++;
+    clearTimeout(this.idleTimer);
+    try {
+      return await body();
+    } finally {
+      this.active--;
+      this.armIdleClose();
+    }
+  }
+
+  private armIdleClose(): void {
+    const ms = this.opts.idleCloseMs;
+    if (!ms || this.active > 0) return;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      if (this.active > 0) return; // that request arms it again
+      if (this.opts.inUse?.()) return this.armIdleClose();
+      void this.quit().catch((err) => {
+        console.error("mcp-leclerc-drive: Chrome pas fermé :", err instanceof Error ? err.message : err);
+      });
+    }, ms);
+    this.idleTimer.unref();
+  }
+
+  /**
+   * Quit the Chrome this server started, the clean way: it saves its cookies,
+   * so the Leclerc login is there when the next request starts it again. A
+   * Chrome that is not ours is left alone.
+   */
+  quit(): Promise<void> {
+    this.quitting ??= this.quitChrome().finally(() => {
+      this.quitting = undefined;
+    });
+    return this.quitting;
+  }
+
+  private async quitChrome(): Promise<void> {
+    const { port, profileDir } = this.opts;
+    const version = await tryJson(`http://127.0.0.1:${port}/json/version`, "GET", TAB_TIMEOUT_MS);
+    const path = devtoolsPath(version?.webSocketDebuggerUrl, "browser");
+    if (!version || foreignChromeReason(profileDir, port, path)) return;
+    const pid = lockedPid(profileDir);
+    if (pid === null) return;
+    // Left blank, so the tab Chrome brings back next time loads nothing.
+    if (this.ws?.readyState === 1) {
+      await this.cdp("Page.navigate", { url: "about:blank" }, TAB_TIMEOUT_MS).catch(() => undefined);
+    }
+    // From here the connection is over, whenever the socket notices.
+    this.ws = undefined;
+    this.landedUrl = "";
+    await this.sendBrowserClose(`ws://127.0.0.1:${port}${path}`);
+    if (!(await this.gone(pid, QUIT_TIMEOUT_MS))) {
+      process.kill(pid, "SIGTERM"); // Chrome also saves its profile on SIGTERM
+      if (!(await this.gone(pid, TERM_TIMEOUT_MS))) throw new Error(`le processus ${pid} ne s'arrête pas`);
+    }
+    this.targetId = undefined;
+    console.error("mcp-leclerc-drive: Chrome fermé (inactif), il se rouvrira à la prochaine requête");
+  }
+
+  /** Ask the browser itself (not a tab) to close. Best effort: the caller checks the process. */
+  private sendBrowserClose(url: string): Promise<void> {
+    return new Promise<void>((res) => {
+      const WS: Any = (globalThis as Any).WebSocket;
+      const ws = new WS(url);
+      const timer = setTimeout(() => {
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+        res();
+      }, 10_000);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+      ws.onclose = ws.onerror = () => {
+        clearTimeout(timer);
+        res();
+      };
+    });
+  }
+
+  private async gone(pid: number, timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (pidAlive(pid)) {
+      if (Date.now() >= deadline) return false;
+      await delay(200);
+    }
+    return true;
+  }
+
+  /** Open Chrome on `page` for the person looking at the window; nothing to do when it is already open. */
+  show(page: PageTarget): Promise<void> {
+    return this.busy(async () => {
+      if (!this.quitting && this.ws && this.ws.readyState === 1) return;
+      await this.ensureLaunched();
+      await this.ensurePage(page);
+    });
   }
 
   /** Route a connected CDP socket's messages, and fail everything in flight if it drops. */
@@ -386,10 +526,18 @@ export class ChromeSession {
    * DataDome challenge apply automatically, so do NOT set Cookie/User-Agent in
    * `opts.headers`.
    */
-  async fetch(
+  fetch(
     page: PageTarget,
     url: string,
     opts: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  ): Promise<PageResponse> {
+    return this.busy(() => this.fetchInPage(page, url, opts));
+  }
+
+  private async fetchInPage(
+    page: PageTarget,
+    url: string,
+    opts: { method?: string; headers?: Record<string, string>; body?: string },
   ): Promise<PageResponse> {
     await this.ensureLaunched();
     const landed = await this.ensurePage(page);
@@ -471,8 +619,14 @@ export class ChromeSession {
     return typeof version?.Browser === "string" ? version.Browser : undefined;
   }
 
+  /** Chrome answers this endpoint in plain text, not JSON. */
+  private async closeTab(id: string): Promise<void> {
+    await tryJson(`http://127.0.0.1:${this.opts.port}/json/close/${id}`);
+  }
+
   /** Close this session's tab and connection; Chrome and its login stay. */
   async close(): Promise<void> {
+    clearTimeout(this.idleTimer);
     const id = this.targetId;
     this.targetId = undefined;
     try {
@@ -480,6 +634,6 @@ export class ChromeSession {
     } catch {
       /* ignore */
     }
-    if (id && /^[A-Za-z0-9-]+$/.test(id)) await tryJson(`http://127.0.0.1:${this.opts.port}/json/close/${id}`);
+    if (id && /^[A-Za-z0-9-]+$/.test(id)) await this.closeTab(id);
   }
 }

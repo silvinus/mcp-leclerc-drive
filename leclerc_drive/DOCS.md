@@ -42,9 +42,16 @@ Pour trouver ce qui manque : passer `proxy_mode` à `observe`, refaire l'action,
 ## Première connexion
 
 1. Démarrer l'add-on, puis ouvrir le panneau **Leclerc Drive** (ingress).
-2. Lancer une recherche depuis Claude (par exemple « trouve les drives autour de 69000 ») : la
-   fenêtre Chromium s'ouvre dans le panneau.
+2. La fenêtre Chromium s'ouvre toute seule dans le panneau, en quelques secondes (jusqu'à une minute
+   sur un Raspberry Pi).
 3. Se connecter à Leclerc Drive dans cette fenêtre et choisir son drive.
+
+## Fermeture au repos
+
+Après `idle_close_minutes` minutes sans utilisation (10 par défaut, 0 = jamais), l'add-on ferme Chromium
+pour libérer sa mémoire. Il le rouvre tout seul à la demande suivante de Claude, pour les lectures
+quotidiennes, ou quand on ouvre le panneau. La session Leclerc est conservée. Chromium ne se ferme
+jamais pendant une requête ni tant que le panneau est ouvert.
 
 ## Claude Code
 

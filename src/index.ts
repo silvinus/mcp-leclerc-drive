@@ -39,6 +39,7 @@ import { Throttler } from "./leclerc/throttle.js";
 import { StatusLog } from "./status.js";
 import { StoreState } from "./store.js";
 import { Usuals } from "./usuals.js";
+import { viewerConnected, watchViewer } from "./viewer.js";
 import { startWatch, WatchJob } from "./watch.js";
 
 /** Most products add_many takes in one call: a weekly shop, not a bulk loop. */
@@ -65,6 +66,8 @@ const browser = new ChromeSession({
   profileDir: config.chromeProfileDir,
   port: config.chromePort,
   headless: config.headless,
+  idleCloseMs: (config.idleCloseMin ?? 0) * 60_000,
+  inUse: () => config.vncPort !== undefined && viewerConnected(config.vncPort),
 });
 const store = new StoreState(config);
 // One queue for every request to Leclerc Drive, store and locator alike.
@@ -622,6 +625,19 @@ async function main() {
       );
       where += `, daily reads: ${jobs.map((j) => `${j.name} ${j.at}`).join(", ")}`;
     }
+    const vncPort = config.vncPort;
+    if (vncPort !== undefined) {
+      // Someone opens the panel (to log in): Chrome may be closed, bring it up.
+      watchViewer(
+        () => viewerConnected(vncPort),
+        () => {
+          client.showWindow().catch((err) => {
+            console.error("mcp-leclerc-drive: fenêtre pas ouverte :", err instanceof Error ? err.message : err);
+          });
+        },
+      );
+    }
+    if (config.idleCloseMin) where += `, Chrome closed after ${config.idleCloseMin} min idle`;
   } else {
     const transport = new StdioServerTransport();
     transport.onclose = () => void shutdown();

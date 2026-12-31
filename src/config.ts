@@ -33,6 +33,11 @@ export interface LeclercConfig {
   /** Extra Chrome flags (LECLERC_CHROME_ARGS), e.g. the egress proxy in the HA add-on. */
   chromeArgs?: string[];
 
+  /** Quit Chrome after this many minutes without a request (LECLERC_IDLE_CLOSE_MIN); 0 = never. */
+  idleCloseMin?: number;
+  /** Local VNC port showing the Chrome window (LECLERC_VNC_PORT, set by the add-on). */
+  vncPort?: number;
+
   /** Price journal for the dashboard (LECLERC_PRICE_LOG); default ~/.mcp-leclerc-drive/prix.jsonl. */
   priceLogFile?: string;
   /** Daily read of the account's usual products, "HH:MM" (LECLERC_WATCH_USUALS; HTTP mode only). */
@@ -158,6 +163,8 @@ export function loadConfig(): LeclercConfig {
     chromePort: port,
     headless: boolEnv("LECLERC_HEADLESS", false),
     chromeArgs: parseChromeArgs(process.env.LECLERC_CHROME_ARGS),
+    idleCloseMin: intEnv("LECLERC_IDLE_CLOSE_MIN", 0),
+    vncPort: intEnv("LECLERC_VNC_PORT", 0) || undefined,
     priceLogFile: process.env.LECLERC_PRICE_LOG?.trim() ? resolve(process.env.LECLERC_PRICE_LOG.trim()) : undefined,
     http: httpConfig(),
     watchUsualsAt: clockEnv("LECLERC_WATCH_USUALS"),

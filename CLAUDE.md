@@ -58,6 +58,7 @@ et exécute chaque requête en `fetch` **dans la page**, pour que DataDome voie 
 | `config.ts` | Variables d'environnement `LECLERC_*` et `MCP_*`, validées. `LECLERC_CHROME_ARGS` refuse les drapeaux gérés par le serveur (port de debug, profil…). |
 | `http.ts` | Transport Streamable HTTP (fork) : POST `/mcp` seulement, jeton Bearer obligatoire (comparaison en temps constant), sans état, `node:http` seul. Activé par `MCP_HTTP_PORT` + `MCP_TOKEN`. |
 | `egress-proxy.ts` | Proxy de sortie de l'add-on (fork) : CONNECT 443 seulement, liste d'hôtes, refus des adresses privées, journal JSON. |
+| `viewer.ts` | Panneau noVNC ouvert ou non (fork), lu dans `/proc/net/tcp` : Chrome ne se ferme pas au repos tant que quelqu'un regarde, et se rouvre à son arrivée. |
 | `watch.ts` | Relecture quotidienne en lecture seule (fork) : habituels du compte et panier à heure fixe (`LECLERC_WATCH_USUALS` / `LECLERC_WATCH_CART`), pour les promos et contrôles de `/status`. |
 
 ## Add-on Home Assistant (`leclerc_drive/`, `repository.yaml`)
@@ -83,6 +84,8 @@ doit être ajouté au manifest (test de contrat). Tests : `test/` (`npm test`), 
 
 ## Pièges connus
 
+- Chrome se ferme au repos (`LECLERC_IDLE_CLOSE_MIN`) : sans `--restore-last-session`, une fermeture propre
+  efface les cookies de session, donc la connexion. Ne pas retirer ce drapeau.
 - Un seul onglet par serveur : le client magasin et le localisateur le font naviguer entre l'hôte du
   magasin et `www.leclercdrive.fr`.
 - Chaque page contient le panier (`lstProduits`) : le retirer avant de chercher les résultats.
